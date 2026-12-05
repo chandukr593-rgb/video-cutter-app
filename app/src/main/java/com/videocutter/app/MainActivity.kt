@@ -12,6 +12,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.media.MediaMetadataRetriever
+import android.media.MediaPlayer
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
@@ -23,20 +24,17 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.text.Editable
 import android.text.TextWatcher
-import android.view.Gravity
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
-import android.widget.FrameLayout
-import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
-import android.widget.VideoView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
@@ -45,6 +43,7 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
@@ -54,6 +53,7 @@ import androidx.media3.effect.Contrast
 import androidx.media3.effect.HslAdjustment
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.RgbAdjustment
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
@@ -64,6 +64,7 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
+import androidx.media3.ui.PlayerView
 import com.google.common.collect.ImmutableList
 import java.io.File
 import java.io.FileInputStream
@@ -83,12 +84,15 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var btnPickVideo: Button
     private lateinit var tvVideoInfo: TextView
-    private lateinit var previewContainer: FrameLayout
-    private lateinit var videoPreview: VideoView
-    private lateinit var imgOverlayPreview: ImageView
-    private lateinit var tvOverlayPreview: TextView
+    private lateinit var previewSection: LinearLayout
+    private lateinit var playerView: PlayerView
+    private lateinit var tvCompareBadge: TextView
     private lateinit var btnPreviewPlay: Button
+    private lateinit var btnCompare: Button
 
+    private lateinit var headerAdjust: LinearLayout
+    private lateinit var arrowAdjust: TextView
+    private lateinit var contentAdjust: LinearLayout
     private lateinit var btnResetAdjust: Button
     private lateinit var seekBrightness: SeekBar
     private lateinit var tvBrightnessVal: TextView
@@ -103,6 +107,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var seekWarmth: SeekBar
     private lateinit var tvWarmthVal: TextView
 
+    private lateinit var headerOverlay: LinearLayout
+    private lateinit var arrowOverlay: TextView
+    private lateinit var contentOverlay: LinearLayout
     private lateinit var etOverlayText: EditText
     private lateinit var spinnerTextColor: Spinner
     private lateinit var seekTextSize: SeekBar
@@ -117,6 +124,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var seekOverlayAlpha: SeekBar
     private lateinit var tvOverlayAlphaVal: TextView
 
+    private lateinit var headerMusic: LinearLayout
+    private lateinit var arrowMusic: TextView
+    private lateinit var contentMusic: LinearLayout
     private lateinit var btnPickMusic: Button
     private lateinit var btnClearMusic: Button
     private lateinit var tvMusicName: TextView
@@ -142,10 +152,15 @@ class MainActivity : AppCompatActivity() {
     private var musicUri: Uri? = null
     private var lastSavedUri: Uri? = null
 
+    private var exoPlayer: ExoPlayer? = null
+    private var musicPreviewPlayer: MediaPlayer? = null
+    private var isCompareBefore: Boolean = false
+
     private var activeTransformer: Transformer? = null
     private var tempOutputFile: File? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var progressRunnable: Runnable? = null
+    private var previewRefreshRunnable: Runnable? = null
 
     private val textColorNames = arrayOf("White", "Yellow", "Red", "Cyan", "Green", "Black")
     private val textColorValues = intArrayOf(
@@ -157,28 +172,29 @@ class MainActivity : AppCompatActivity() {
         "Top Left", "Top Right", "Bottom Left", "Bottom Right"
     )
 
-    private val pickVideoLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    private val pickVideoGalleryLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val uri = res.data?.data
+        if (res.resultCode == RESULT_OK && uri != null) onVideoPicked(uri)
+    }
+
+    private val pickVideoFallbackLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onVideoPicked(uri)
     }
 
-    private val pickOverlayImgLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            overlayImgUri = uri
-            tvOverlayImgName.text = "Image: " + getDisplayName(uri)
-            try {
-                contentResolver.openInputStream(uri)?.use { stream ->
-                    val bmp = BitmapFactory.decodeStream(stream)
-                    imgOverlayPreview.setImageBitmap(bmp)
-                }
-            } catch (_: Exception) {}
-            updateOverlayPreview()
-        }
+    private val pickImageGalleryLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val uri = res.data?.data
+        if (res.resultCode == RESULT_OK && uri != null) onOverlayImagePicked(uri)
+    }
+
+    private val pickImageFallbackLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onOverlayImagePicked(uri)
     }
 
     private val pickMusicLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             musicUri = uri
             tvMusicName.text = "Music: " + getDisplayName(uri)
+            prepareMusicPreview(uri)
         }
     }
 
@@ -191,19 +207,22 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         bindViews()
         setupSpinners()
+        initPlayer()
         setupListeners()
-        updateOverlayPreview()
     }
 
     private fun bindViews() {
         btnPickVideo = findViewById(R.id.btnPickVideo)
         tvVideoInfo = findViewById(R.id.tvVideoInfo)
-        previewContainer = findViewById(R.id.previewContainer)
-        videoPreview = findViewById(R.id.videoPreview)
-        imgOverlayPreview = findViewById(R.id.imgOverlayPreview)
-        tvOverlayPreview = findViewById(R.id.tvOverlayPreview)
+        previewSection = findViewById(R.id.previewSection)
+        playerView = findViewById(R.id.playerView)
+        tvCompareBadge = findViewById(R.id.tvCompareBadge)
         btnPreviewPlay = findViewById(R.id.btnPreviewPlay)
+        btnCompare = findViewById(R.id.btnCompare)
 
+        headerAdjust = findViewById(R.id.headerAdjust)
+        arrowAdjust = findViewById(R.id.arrowAdjust)
+        contentAdjust = findViewById(R.id.contentAdjust)
         btnResetAdjust = findViewById(R.id.btnResetAdjust)
         seekBrightness = findViewById(R.id.seekBrightness)
         tvBrightnessVal = findViewById(R.id.tvBrightnessVal)
@@ -218,6 +237,9 @@ class MainActivity : AppCompatActivity() {
         seekWarmth = findViewById(R.id.seekWarmth)
         tvWarmthVal = findViewById(R.id.tvWarmthVal)
 
+        headerOverlay = findViewById(R.id.headerOverlay)
+        arrowOverlay = findViewById(R.id.arrowOverlay)
+        contentOverlay = findViewById(R.id.contentOverlay)
         etOverlayText = findViewById(R.id.etOverlayText)
         spinnerTextColor = findViewById(R.id.spinnerTextColor)
         seekTextSize = findViewById(R.id.seekTextSize)
@@ -232,6 +254,9 @@ class MainActivity : AppCompatActivity() {
         seekOverlayAlpha = findViewById(R.id.seekOverlayAlpha)
         tvOverlayAlphaVal = findViewById(R.id.tvOverlayAlphaVal)
 
+        headerMusic = findViewById(R.id.headerMusic)
+        arrowMusic = findViewById(R.id.arrowMusic)
+        contentMusic = findViewById(R.id.contentMusic)
         btnPickMusic = findViewById(R.id.btnPickMusic)
         btnClearMusic = findViewById(R.id.btnClearMusic)
         tvMusicName = findViewById(R.id.tvMusicName)
@@ -253,18 +278,55 @@ class MainActivity : AppCompatActivity() {
         spinnerOverlayPos.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, posOptions)
     }
 
+    private fun initPlayer() {
+        val player = ExoPlayer.Builder(this).build()
+        player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                btnPreviewPlay.text = if (isPlaying) "Pause Preview" else "Preview Video"
+                syncMusicPlayback(isPlaying)
+            }
+        })
+        exoPlayer = player
+        playerView.player = player
+    }
+
+    private fun setupCollapsible(header: LinearLayout, content: LinearLayout, arrow: TextView) {
+        header.setOnClickListener {
+            val opening = content.visibility != View.VISIBLE
+            content.visibility = if (opening) View.VISIBLE else View.GONE
+            arrow.text = if (opening) "▲" else "▼"
+        }
+    }
+
     private fun setupListeners() {
-        btnPickVideo.setOnClickListener { pickVideoLauncher.launch(arrayOf("video/*")) }
+        setupCollapsible(headerAdjust, contentAdjust, arrowAdjust)
+        setupCollapsible(headerOverlay, contentOverlay, arrowOverlay)
+        setupCollapsible(headerMusic, contentMusic, arrowMusic)
+
+        btnPickVideo.setOnClickListener {
+            try {
+                val intent = Intent(Intent.ACTION_PICK, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+                intent.type = "video/*"
+                pickVideoGalleryLauncher.launch(intent)
+            } catch (_: Exception) {
+                pickVideoFallbackLauncher.launch(arrayOf("video/*"))
+            }
+        }
 
         btnPreviewPlay.setOnClickListener {
-            if (videoPreview.isPlaying) {
-                videoPreview.pause()
+            val p = exoPlayer ?: return@setOnClickListener
+            if (p.isPlaying) {
+                p.pause()
             } else {
-                if (videoPreview.currentPosition < EXACT_CUT_MS.toInt()) {
-                    videoPreview.seekTo(EXACT_CUT_MS.toInt())
-                }
-                videoPreview.start()
+                if (p.playbackState == Player.STATE_ENDED) p.seekTo(0)
+                p.play()
             }
+        }
+
+        btnCompare.setOnClickListener {
+            isCompareBefore = !isCompareBefore
+            updateCompareUi()
+            refreshPreview(forceSeek = false)
         }
 
         btnResetAdjust.setOnClickListener {
@@ -274,66 +336,75 @@ class MainActivity : AppCompatActivity() {
             seekLightness.progress = 100
             seekHue.progress = 180
             seekWarmth.progress = 50
+            schedulePreviewRefresh()
         }
 
-        val onSeek = { fn: (Int) -> Unit ->
+        val onSeek = { onUpdate: (Int) -> Unit, refreshPreviewAfter: Boolean ->
             object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) { fn(p) }
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) { onUpdate(p) }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
-                override fun onStopTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    if (refreshPreviewAfter) schedulePreviewRefresh()
+                }
             }
         }
 
-        seekBrightness.setOnSeekBarChangeListener(onSeek { p -> tvBrightnessVal.text = "Brightness: ${p - 100}" })
-        seekContrast.setOnSeekBarChangeListener(onSeek { p -> tvContrastVal.text = "Contrast: ${p - 100}" })
-        seekSaturation.setOnSeekBarChangeListener(onSeek { p -> tvSaturationVal.text = "Saturation: ${p - 100}" })
-        seekLightness.setOnSeekBarChangeListener(onSeek { p -> tvLightnessVal.text = "Lightness / Exposure: ${p - 100}" })
-        seekHue.setOnSeekBarChangeListener(onSeek { p -> tvHueVal.text = "Hue / Color Shift: ${p - 180}°" })
-        seekWarmth.setOnSeekBarChangeListener(onSeek { p -> tvWarmthVal.text = "Warmth / Temperature: ${p - 50}" })
+        seekBrightness.setOnSeekBarChangeListener(onSeek({ p -> tvBrightnessVal.text = "Brightness: ${p - 100}" }, true))
+        seekContrast.setOnSeekBarChangeListener(onSeek({ p -> tvContrastVal.text = "Contrast: ${p - 100}" }, true))
+        seekSaturation.setOnSeekBarChangeListener(onSeek({ p -> tvSaturationVal.text = "Saturation: ${p - 100}" }, true))
+        seekLightness.setOnSeekBarChangeListener(onSeek({ p -> tvLightnessVal.text = "Lightness / Exposure: ${p - 100}" }, true))
+        seekHue.setOnSeekBarChangeListener(onSeek({ p -> tvHueVal.text = "Hue / Color Shift: ${p - 180}°" }, true))
+        seekWarmth.setOnSeekBarChangeListener(onSeek({ p -> tvWarmthVal.text = "Warmth / Temperature: ${p - 50}" }, true))
 
         etOverlayText.addTextChangedListener(object : TextWatcher {
-            override fun afterTextChanged(s: Editable?) { updateOverlayPreview() }
+            override fun afterTextChanged(s: Editable?) { schedulePreviewRefresh() }
             override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
             override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
         })
 
         val itemSel = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) { updateOverlayPreview() }
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) { schedulePreviewRefresh() }
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
         spinnerTextColor.onItemSelectedListener = itemSel
         spinnerOverlayPos.onItemSelectedListener = itemSel
-        switchTextBg.setOnCheckedChangeListener { _, _ -> updateOverlayPreview() }
+        switchTextBg.setOnCheckedChangeListener { _, _ -> schedulePreviewRefresh() }
 
-        seekTextSize.setOnSeekBarChangeListener(onSeek { p ->
-            tvTextSizeVal.text = "Text Size: ${p + 16}"
-            updateOverlayPreview()
-        })
-        seekOverlayScale.setOnSeekBarChangeListener(onSeek { p ->
-            tvOverlayScaleVal.text = "Image Overlay Size: ${p + 10}%"
-            updateOverlayPreview()
-        })
-        seekOverlayAlpha.setOnSeekBarChangeListener(onSeek { p ->
-            tvOverlayAlphaVal.text = "Overlay Opacity: ${p + 10}%"
-            updateOverlayPreview()
-        })
+        seekTextSize.setOnSeekBarChangeListener(onSeek({ p -> tvTextSizeVal.text = "Text Size: ${p + 16}" }, true))
+        seekOverlayScale.setOnSeekBarChangeListener(onSeek({ p -> tvOverlayScaleVal.text = "Image Overlay Size: ${p + 10}%" }, true))
+        seekOverlayAlpha.setOnSeekBarChangeListener(onSeek({ p -> tvOverlayAlphaVal.text = "Overlay Opacity: ${p + 10}%" }, true))
 
-        btnPickOverlayImg.setOnClickListener { pickOverlayImgLauncher.launch(arrayOf("image/*")) }
+        btnPickOverlayImg.setOnClickListener {
+            try {
+                val intent = Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
+                intent.type = "image/*"
+                pickImageGalleryLauncher.launch(intent)
+            } catch (_: Exception) {
+                pickImageFallbackLauncher.launch(arrayOf("image/*"))
+            }
+        }
         btnClearOverlayImg.setOnClickListener {
             overlayImgUri = null
-            imgOverlayPreview.setImageDrawable(null)
             tvOverlayImgName.text = "No image overlay selected"
-            updateOverlayPreview()
+            schedulePreviewRefresh()
         }
 
         btnPickMusic.setOnClickListener { pickMusicLauncher.launch(arrayOf("audio/*")) }
         btnClearMusic.setOnClickListener {
             musicUri = null
             tvMusicName.text = "No music selected"
+            releaseMusicPreview()
         }
 
-        seekVideoVol.setOnSeekBarChangeListener(onSeek { p -> tvVideoVolVal.text = "Original Video Volume: $p%" })
-        seekMusicVol.setOnSeekBarChangeListener(onSeek { p -> tvMusicVolVal.text = "Music Volume: $p%" })
+        seekVideoVol.setOnSeekBarChangeListener(onSeek({ p ->
+            tvVideoVolVal.text = "Original Video Volume: $p%"
+            if (!isCompareBefore) exoPlayer?.volume = p / 100f
+        }, false))
+        seekMusicVol.setOnSeekBarChangeListener(onSeek({ p ->
+            tvMusicVolVal.text = "Music Volume: $p%"
+            val mv = p / 100f
+            if (!isCompareBefore) musicPreviewPlayer?.setVolume(mv, mv)
+        }, false))
 
         btnExport.setOnClickListener {
             if (selectedVideoUri == null) {
@@ -366,6 +437,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun onOverlayImagePicked(uri: Uri) {
+        overlayImgUri = uri
+        tvOverlayImgName.text = "Image: " + getDisplayName(uri)
+        schedulePreviewRefresh()
+    }
+
     private fun onVideoPicked(uri: Uri) {
         selectedVideoUri = uri
         val ret = MediaMetadataRetriever()
@@ -395,70 +472,146 @@ class MainActivity : AppCompatActivity() {
 
         if (videoDurationMs <= EXACT_CUT_MS) {
             tvVideoInfo.text = "Too short (${formatMs(videoDurationMs)}). Must be > 5.000s!"
-            previewContainer.visibility = View.GONE
-            btnPreviewPlay.visibility = View.GONE
+            previewSection.visibility = View.GONE
             return
         }
 
         val newDur = videoDurationMs - EXACT_CUT_MS
         tvVideoInfo.text = "Original: ${formatMs(videoDurationMs)} (${videoWidth}x${videoHeight})\n" +
-            "Cut: Exact 5.000s (5,000 ms) Removed -> Output: ${formatMs(newDur)}"
+            "Auto-Cut: Exact 5.000s Deleted -> Preview & Export: ${formatMs(newDur)}"
 
-        previewContainer.visibility = View.VISIBLE
-        btnPreviewPlay.visibility = View.VISIBLE
+        isCompareBefore = false
+        updateCompareUi()
+        previewSection.visibility = View.VISIBLE
         tvResultInfo.visibility = View.GONE
         btnShareVideo.visibility = View.GONE
+        refreshPreview(forceSeek = true)
+    }
 
-        videoPreview.setVideoURI(uri)
-        videoPreview.setOnPreparedListener { mp ->
-            mp.isLooping = false
-            videoPreview.seekTo(EXACT_CUT_MS.toInt())
-        }
-        videoPreview.setOnCompletionListener {
-            videoPreview.seekTo(EXACT_CUT_MS.toInt())
+    private fun updateCompareUi() {
+        if (isCompareBefore) {
+            tvCompareBadge.text = "BEFORE (Original - No Edit)"
+            tvCompareBadge.setTextColor(Color.parseColor("#F59E0B"))
+            btnCompare.text = "Compare: After"
+            exoPlayer?.volume = 1f
+            musicPreviewPlayer?.pause()
+        } else {
+            tvCompareBadge.text = "AFTER (5s Cut + Edit)"
+            tvCompareBadge.setTextColor(Color.parseColor("#22D3EE"))
+            btnCompare.text = "Compare: Before"
+            exoPlayer?.volume = seekVideoVol.progress / 100f
+            if (exoPlayer?.isPlaying == true) syncMusicPlayback(true)
         }
     }
 
-    private fun updateOverlayPreview() {
-        val alpha = (seekOverlayAlpha.progress + 10) / 100f
-        val posIdx = spinnerOverlayPos.selectedItemPosition
-        val gravity = when (posIdx) {
-            1 -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            2 -> Gravity.CENTER
-            3 -> Gravity.TOP or Gravity.START
-            4 -> Gravity.TOP or Gravity.END
-            5 -> Gravity.BOTTOM or Gravity.START
-            6 -> Gravity.BOTTOM or Gravity.END
-            else -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+    private fun schedulePreviewRefresh() {
+        if (selectedVideoUri == null || videoDurationMs <= EXACT_CUT_MS) return
+        previewRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable { refreshPreview(forceSeek = false) }
+        previewRefreshRunnable = r
+        mainHandler.postDelayed(r, 350)
+    }
+
+    private fun refreshPreview(forceSeek: Boolean) {
+        val uri = selectedVideoUri ?: return
+        val p = exoPlayer ?: return
+        val pos = if (forceSeek) 0L else max(0L, p.currentPosition)
+        val shouldPlay = if (forceSeek) false else p.isPlaying
+
+        p.stop()
+        p.clearMediaItems()
+        p.setVideoEffects(if (isCompareBefore) emptyList() else buildVideoEffects())
+        p.setMediaItem(buildClippedMediaItem(uri))
+        p.seekTo(pos)
+        p.prepare()
+        p.volume = if (isCompareBefore) 1f else (seekVideoVol.progress / 100f)
+        p.playWhenReady = shouldPlay
+    }
+
+    private fun buildClippedMediaItem(uri: Uri): MediaItem {
+        return MediaItem.Builder()
+            .setUri(uri)
+            .setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(EXACT_CUT_MS)
+                    .build()
+            )
+            .build()
+    }
+
+    private fun prepareMusicPreview(uri: Uri) {
+        releaseMusicPreview()
+        try {
+            val mp = MediaPlayer()
+            mp.setDataSource(this, uri)
+            mp.isLooping = true
+            val v = seekMusicVol.progress / 100f
+            mp.setVolume(v, v)
+            mp.prepare()
+            musicPreviewPlayer = mp
+            if (exoPlayer?.isPlaying == true && !isCompareBefore) mp.start()
+        } catch (_: Exception) {
+            releaseMusicPreview()
+        }
+    }
+
+    private fun syncMusicPlayback(playing: Boolean) {
+        val mp = musicPreviewPlayer ?: return
+        try {
+            if (playing && !isCompareBefore) {
+                val v = seekMusicVol.progress / 100f
+                mp.setVolume(v, v)
+                if (!mp.isPlaying) mp.start()
+            } else {
+                if (mp.isPlaying) mp.pause()
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun releaseMusicPreview() {
+        try {
+            musicPreviewPlayer?.stop()
+            musicPreviewPlayer?.release()
+        } catch (_: Exception) {}
+        musicPreviewPlayer = null
+    }
+
+    private fun buildVideoEffects(): List<Effect> {
+        val videoEffects = mutableListOf<Effect>()
+        val br = (seekBrightness.progress - 100) / 150f
+        if (br != 0f) videoEffects.add(Brightness(br.coerceIn(-0.8f, 0.8f)))
+
+        val ct = (seekContrast.progress - 100) / 120f
+        if (ct != 0f) videoEffects.add(Contrast(ct.coerceIn(-0.8f, 0.8f)))
+
+        val sat = (seekSaturation.progress - 100).toFloat()
+        val light = (seekLightness.progress - 100) * 0.6f
+        val hue = (seekHue.progress - 180).toFloat()
+        if (sat != 0f || light != 0f || hue != 0f) {
+            videoEffects.add(
+                HslAdjustment.Builder()
+                    .adjustHue(hue)
+                    .adjustSaturation(sat)
+                    .adjustLightness(light)
+                    .build()
+            )
         }
 
-        val text = etOverlayText.text.toString().trim()
-        if (text.isNotEmpty()) {
-            tvOverlayPreview.visibility = View.VISIBLE
-            tvOverlayPreview.text = text
-            tvOverlayPreview.setTextColor(textColorValues[spinnerTextColor.selectedItemPosition])
-            tvOverlayPreview.textSize = ((seekTextSize.progress + 16) * 0.45f).coerceIn(11f, 32f)
-            tvOverlayPreview.setBackgroundColor(if (switchTextBg.isChecked) Color.argb(165, 0, 0, 0) else Color.TRANSPARENT)
-            tvOverlayPreview.alpha = alpha
-            val lp = tvOverlayPreview.layoutParams as FrameLayout.LayoutParams
-            lp.gravity = gravity
-            tvOverlayPreview.layoutParams = lp
-        } else {
-            tvOverlayPreview.visibility = View.GONE
+        val warmth = (seekWarmth.progress - 50) / 140f
+        if (warmth != 0f) {
+            videoEffects.add(
+                RgbAdjustment.Builder()
+                    .setRedScale((1f + warmth).coerceIn(0.4f, 1.6f))
+                    .setBlueScale((1f - warmth).coerceIn(0.4f, 1.6f))
+                    .build()
+            )
         }
 
-        if (overlayImgUri != null) {
-            imgOverlayPreview.visibility = View.VISIBLE
-            imgOverlayPreview.alpha = alpha
-            val px = ((seekOverlayScale.progress + 10) * 2.2f).roundToInt()
-            val lp = imgOverlayPreview.layoutParams as FrameLayout.LayoutParams
-            lp.width = px
-            lp.height = px
-            lp.gravity = gravity
-            imgOverlayPreview.layoutParams = lp
-        } else {
-            imgOverlayPreview.visibility = View.GONE
+        val overlayBmp = buildOverlayBitmap()
+        if (overlayBmp != null) {
+            videoEffects.add(OverlayEffect(ImmutableList.of(BitmapOverlay.createStaticBitmapOverlay(overlayBmp))))
         }
+        return videoEffects
     }
 
     private fun buildOverlayBitmap(): Bitmap? {
@@ -546,58 +699,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun startExport() {
         val uri = selectedVideoUri ?: return
+        exoPlayer?.pause()
+        syncMusicPlayback(false)
+
         setExportUi(true)
         tvProgress.text = "Preparing exact 5.000s cut & HD encoding..."
         progressBar.progress = 2
 
-        val videoEffects = mutableListOf<Effect>()
-        val br = (seekBrightness.progress - 100) / 150f
-        if (br != 0f) videoEffects.add(Brightness(br.coerceIn(-0.8f, 0.8f)))
-
-        val ct = (seekContrast.progress - 100) / 120f
-        if (ct != 0f) videoEffects.add(Contrast(ct.coerceIn(-0.8f, 0.8f)))
-
-        val sat = (seekSaturation.progress - 100).toFloat()
-        val light = (seekLightness.progress - 100) * 0.6f
-        val hue = (seekHue.progress - 180).toFloat()
-        if (sat != 0f || light != 0f || hue != 0f) {
-            videoEffects.add(
-                HslAdjustment.Builder()
-                    .adjustHue(hue)
-                    .adjustSaturation(sat)
-                    .adjustLightness(light)
-                    .build()
-            )
-        }
-
-        val warmth = (seekWarmth.progress - 50) / 140f
-        if (warmth != 0f) {
-            videoEffects.add(
-                RgbAdjustment.Builder()
-                    .setRedScale((1f + warmth).coerceIn(0.4f, 1.6f))
-                    .setBlueScale((1f - warmth).coerceIn(0.4f, 1.6f))
-                    .build()
-            )
-        }
-
-        val overlayBmp = buildOverlayBitmap()
-        if (overlayBmp != null) {
-            videoEffects.add(OverlayEffect(ImmutableList.of(BitmapOverlay.createStaticBitmapOverlay(overlayBmp))))
-        }
-
+        val videoEffects = buildVideoEffects()
         val vidVol = seekVideoVol.progress / 100f
         val videoAudioProcs = if (vidVol < 0.99f) listOf<AudioProcessor>(VolumeAudioProcessor(vidVol)) else emptyList()
 
-        val clippedVideo = MediaItem.Builder()
-            .setUri(uri)
-            .setClippingConfiguration(
-                MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs(EXACT_CUT_MS)
-                    .build()
-            )
-            .build()
-
-        val editedVideo = EditedMediaItem.Builder(clippedVideo)
+        val editedVideo = EditedMediaItem.Builder(buildClippedMediaItem(uri))
             .setEffects(Effects(videoAudioProcs, videoEffects))
             .build()
 
@@ -680,7 +793,7 @@ class MainActivity : AppCompatActivity() {
                 if (state == Transformer.PROGRESS_STATE_AVAILABLE) {
                     val pct = holder.progress.coerceIn(0, 99)
                     progressBar.progress = pct
-                    tvProgress.text = "Processing HD Video... $pct%"
+                    tvProgress.text = "Exporting HD Video... $pct%"
                 }
                 mainHandler.postDelayed(this, 250)
             }
@@ -808,10 +921,20 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
     }
 
+    override fun onPause() {
+        super.onPause()
+        exoPlayer?.pause()
+        syncMusicPlayback(false)
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         stopProgressPolling()
+        previewRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
         try { activeTransformer?.cancel() } catch (_: Exception) {}
+        exoPlayer?.release()
+        exoPlayer = null
+        releaseMusicPreview()
     }
 
     private class VolumeAudioProcessor(private val volume: Float) : BaseAudioProcessor() {
