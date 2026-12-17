@@ -762,6 +762,10 @@ class MainActivity : AppCompatActivity() {
             try {
                 YoutubeDL.getInstance().init(applicationContext)
                 FFmpeg.getInstance().init(applicationContext)
+                try {
+                    YoutubeDL.getInstance().updateYoutubeDL(applicationContext)
+                } catch (_: Exception) {
+                }
                 ytEngineReady = true
             } catch (e: Exception) {
                 mainHandler.post {
@@ -785,6 +789,18 @@ class MainActivity : AppCompatActivity() {
     private fun extractYoutubeUrl(raw: String): String {
         val urlRegex = Regex("(https?://(?:www\\.|m\\.)?(?:youtube\\.com|youtu\\.be)/\\S+)")
         return urlRegex.find(raw)?.value ?: raw.trim()
+    }
+
+    private fun normalizeYoutubeUrl(rawUrl: String): String {
+        val shortsRegex = Regex("(?:youtube\\.com/shorts/)([A-Za-z0-9_-]{6,})")
+        shortsRegex.find(rawUrl)?.groupValues?.getOrNull(1)?.let { id ->
+            return "https://www.youtube.com/watch?v=$id"
+        }
+        val shortLinkRegex = Regex("(?:youtu\\.be/)([A-Za-z0-9_-]{6,})")
+        shortLinkRegex.find(rawUrl)?.groupValues?.getOrNull(1)?.let { id ->
+            return "https://www.youtube.com/watch?v=$id"
+        }
+        return rawUrl
     }
 
     private fun setupCollapsible(header: LinearLayout, content: LinearLayout, arrow: TextView) {
@@ -1011,7 +1027,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showQualityDialogAndDownload(url: String) {
         if (!ytEngineReady) {
-            toast("YouTube engine loading hai, 2 second baad try karein...")
+            toast("YouTube engine update/load ho raha hai, 3 second baad try karein...")
             return
         }
         val labels = arrayOf("1080p Full HD (Best)", "720p HD", "480p SD", "360p Low (Data Saver)")
@@ -1020,10 +1036,45 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("Quality Choose Karein (Direct 5s Cut Hoga)")
             .setItems(labels) { _, which ->
-                startYouTubeDownloadAndAutoCut(url, heights[which], labels[which])
+                startYouTubeDownloadAndAutoCut(normalizeYoutubeUrl(url), heights[which], labels[which])
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun runYtDlpAttempt(
+        cleanUrl: String,
+        maxHeight: Int,
+        qualityLabel: String,
+        outTemplate: String,
+        playerClient: String?
+    ) {
+        val formatSpec =
+            "bestvideo[height<=$maxHeight][ext=mp4]+bestaudio[ext=m4a]/" +
+                "bestvideo[height<=$maxHeight]+bestaudio/" +
+                "best[height<=$maxHeight]/best"
+
+        val request = YoutubeDLRequest(cleanUrl).apply {
+            addOption("-f", formatSpec)
+            addOption("--merge-output-format", "mp4")
+            addOption("--no-playlist")
+            if (!playerClient.isNullOrBlank()) {
+                addOption("--extractor-args", "youtube:player_client=$playerClient")
+            }
+            addOption("-o", outTemplate)
+        }
+
+        YoutubeDL.getInstance().execute(request) { progress, etaInSeconds, line ->
+            mainHandler.post {
+                if (progress >= 0) {
+                    ytProgressBar.isIndeterminate = false
+                    ytProgressBar.progress = progress.toInt().coerceIn(0, 100)
+                    tvYtStatus.text = "Downloading ($qualityLabel): ${progress.toInt()}% • ETA ${etaInSeconds}s"
+                } else if (!line.isNullOrBlank()) {
+                    tvYtStatus.text = line.take(65)
+                }
+            }
+        }
     }
 
     private fun startYouTubeDownloadAndAutoCut(url: String, maxHeight: Int, qualityLabel: String) {
@@ -1037,29 +1088,24 @@ class MainActivity : AppCompatActivity() {
                 val outDir = StorageHelper.getDownloadsDir(this)
                 val outTemplate = File(outDir, "yt_raw_${System.currentTimeMillis()}.%(ext)s").absolutePath
 
-                val formatSpec =
-                    "bestvideo[height<=$maxHeight][ext=mp4]+bestaudio[ext=m4a]/" +
-                        "bestvideo[height<=$maxHeight]+bestaudio/" +
-                        "best[height<=$maxHeight]/best"
+                var lastErr: Exception? = null
+                val clients = listOf("android_vr,tv", "web_safari,mweb", null)
 
-                val request = YoutubeDLRequest(url).apply {
-                    addOption("-f", formatSpec)
-                    addOption("--merge-output-format", "mp4")
-                    addOption("--no-playlist")
-                    addOption("-o", outTemplate)
-                }
-
-                YoutubeDL.getInstance().execute(request) { progress, etaInSeconds, line ->
-                    mainHandler.post {
-                        if (progress >= 0) {
-                            ytProgressBar.isIndeterminate = false
-                            ytProgressBar.progress = progress.toInt().coerceIn(0, 100)
-                            tvYtStatus.text = "Downloading ($qualityLabel): ${progress.toInt()}% • ETA ${etaInSeconds}s"
-                        } else if (!line.isNullOrBlank()) {
-                            tvYtStatus.text = line.take(65)
+                for ((idx, client) in clients.withIndex()) {
+                    try {
+                        if (idx == 1) {
+                            mainHandler.post { tvYtStatus.text = "Updating YouTube engine & retrying..." }
+                            try { YoutubeDL.getInstance().updateYoutubeDL(applicationContext) } catch (_: Exception) {}
                         }
+                        runYtDlpAttempt(url, maxHeight, qualityLabel, outTemplate, client)
+                        lastErr = null
+                        break
+                    } catch (e: Exception) {
+                        lastErr = e
                     }
                 }
+
+                if (lastErr != null) throw lastErr
 
                 val rawFile = outDir.listFiles()
                     ?.filter { it.isFile && it.extension == "mp4" }
@@ -1137,7 +1183,7 @@ class MainActivity : AppCompatActivity() {
                     btnShareVideo.visibility = View.VISIBLE
                     tvResultInfo.visibility = View.VISIBLE
                     tvResultInfo.text = "5.000s Cut Ready! (Gallery mein ABHI SAVE NAHI hua — Adjust karein ya Save to Gallery dabayein)"
-                    toast("Video 5s cut ho gaya! Ab adjust karke Save karein.")
+                    toast("Video 5s cut ho gaya! Upar live preview mein Adjust dekhein.")
                 }
 
                 override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
