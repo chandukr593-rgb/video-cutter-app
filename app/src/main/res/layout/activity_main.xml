@@ -69,7 +69,7 @@
         android:textColor="#94A3B8"
         android:textSize="11sp" />
 
-    <!-- PINNED LARGE LIVE PREVIEW (NO CONTROLLER OVERLAY) -->
+    <!-- PINNED LARGE LIVE PREVIEW (NO BLACK FLASH) -->
     <LinearLayout
         android:id="@+id/previewSection"
         android:layout_width="match_parent"
@@ -89,13 +89,25 @@
             android:textSize="11sp"
             android:textStyle="bold" />
 
+        <TextView
+            android:id="@+id/tvDurationCompare"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="Before: 0.0s  →  After 5s Cut: 0.0s"
+            android:textColor="#4ADE80"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
         <androidx.media3.ui.PlayerView
             android:id="@+id/playerView"
             android:layout_width="match_parent"
             android:layout_height="290dp"
             android:layout_marginTop="4dp"
             android:background="#000000"
+            app:keep_content_on_player_reset="true"
             app:resize_mode="fit"
+            app:shutter_background_color="#00000000"
             app:use_controller="false" />
 
         <TextView
@@ -226,7 +238,7 @@
                         android:id="@+id/tvYtStatus"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Downloading &amp; Auto-Cutting..."
+                        android:text="Downloading..."
                         android:textColor="#38BDF8"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -631,11 +643,12 @@
                 android:visibility="gone" />
 
             <TextView
+                android:id="@+id/tvFooterVersion"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:gravity="center"
-                android:text="Create By Chandu • Private In-App Mode"
+                android:text="Create By Chandu • v1.0"
                 android:textColor="#64748B"
                 android:textSize="12sp" />
 
