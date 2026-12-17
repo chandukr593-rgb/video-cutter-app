@@ -1,46 +1,24 @@
 package com.videocutter.app
 
 import android.Manifest
-import android.app.Activity
 import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.RectF
-import android.graphics.Typeface
+import android.graphics.*
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.media.MediaScannerConnection
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
-import android.os.Build
-import android.os.Bundle
-import android.os.Environment
-import android.os.Handler
-import android.os.Looper
+import android.os.*
 import android.provider.MediaStore
 import android.provider.OpenableColumns
-import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
-import android.view.Gravity
 import android.view.View
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
-import android.widget.Button
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.SeekBar
-import android.widget.Spinner
-import android.widget.TextView
-import android.widget.Toast
+import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AlertDialog
@@ -48,373 +26,25 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import androidx.media3.common.C
-import androidx.media3.common.Effect
-import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
+import androidx.media3.common.*
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.effect.BitmapOverlay
-import androidx.media3.effect.Brightness
-import androidx.media3.effect.Contrast
-import androidx.media3.effect.HslAdjustment
-import androidx.media3.effect.OverlayEffect
-import androidx.media3.effect.RgbAdjustment
+import androidx.media3.effect.*
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.transformer.Composition
-import androidx.media3.transformer.DefaultEncoderFactory
-import androidx.media3.transformer.EditedMediaItem
-import androidx.media3.transformer.EditedMediaItemSequence
-import androidx.media3.transformer.Effects
-import androidx.media3.transformer.ExportException
-import androidx.media3.transformer.ExportResult
-import androidx.media3.transformer.ProgressHolder
-import androidx.media3.transformer.Transformer
-import androidx.media3.transformer.VideoEncoderSettings
+import androidx.media3.transformer.*
 import androidx.media3.ui.PlayerView
 import com.google.common.collect.ImmutableList
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.nio.ByteBuffer
 import java.util.Locale
 import java.util.concurrent.Executors
-import kotlin.math.abs
-import kotlin.math.log10
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.roundToInt
-
-object AppConfig {
-    const val GITHUB_USER = "chandukr593-rgb"
-    const val GITHUB_REPO = "video-cutter-app"
-    const val GITHUB_BRANCH = "main"
-
-    fun isConfigured(): Boolean {
-        return GITHUB_USER.isNotBlank() && GITHUB_REPO.isNotBlank()
-    }
-
-    fun getVersionJsonUrl(): String {
-        return "https://raw.githubusercontent.com/$GITHUB_USER/$GITHUB_REPO/$GITHUB_BRANCH/version.json"
-    }
-}
-
-data class AdjustPreset(
-    val name: String,
-    val brightness: Int,
-    val contrast: Int,
-    val saturation: Int,
-    val lightness: Int,
-    val shadows: Int,
-    val highlights: Int,
-    val warmth: Int,
-    val tint: Int,
-    val hue: Int
-)
-
-class PresetManager(context: Context) {
-
-    private val prefs = context.getSharedPreferences("chandu_custom_presets", Context.MODE_PRIVATE)
-
-    fun getCustomPresets(): MutableList<AdjustPreset> {
-        val list = mutableListOf<AdjustPreset>()
-        val raw = prefs.getString("custom_presets", "[]") ?: "[]"
-        try {
-            val arr = JSONArray(raw)
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                list.add(
-                    AdjustPreset(
-                        name = o.getString("name"),
-                        brightness = o.optInt("brightness", 100),
-                        contrast = o.optInt("contrast", 100),
-                        saturation = o.optInt("saturation", 100),
-                        lightness = o.optInt("lightness", 100),
-                        shadows = o.optInt("shadows", 50),
-                        highlights = o.optInt("highlights", 50),
-                        warmth = o.optInt("warmth", 50),
-                        tint = o.optInt("tint", 50),
-                        hue = o.optInt("hue", 180)
-                    )
-                )
-            }
-        } catch (_: Exception) {
-        }
-        return list
-    }
-
-    fun saveCustomPreset(preset: AdjustPreset) {
-        val list = getCustomPresets()
-        list.removeAll { it.name.equals(preset.name, ignoreCase = true) }
-        list.add(preset)
-        persist(list)
-    }
-
-    fun deleteCustomPreset(name: String): Boolean {
-        val list = getCustomPresets()
-        val removed = list.removeAll { it.name == name }
-        if (removed) persist(list)
-        return removed
-    }
-
-    private fun persist(list: List<AdjustPreset>) {
-        val arr = JSONArray()
-        for (p in list) {
-            val o = JSONObject().apply {
-                put("name", p.name)
-                put("brightness", p.brightness)
-                put("contrast", p.contrast)
-                put("saturation", p.saturation)
-                put("lightness", p.lightness)
-                put("shadows", p.shadows)
-                put("highlights", p.highlights)
-                put("warmth", p.warmth)
-                put("tint", p.tint)
-                put("hue", p.hue)
-            }
-            arr.put(o)
-        }
-        prefs.edit().putString("custom_presets", arr.toString()).apply()
-    }
-}
-
-object StorageHelper {
-
-    fun getDownloadsDir(context: Context): File {
-        return File(context.filesDir, "yt_downloads").apply { if (!exists()) mkdirs() }
-    }
-
-    fun getDraftsDir(context: Context): File {
-        return File(context.filesDir, "cut_drafts").apply { if (!exists()) mkdirs() }
-    }
-
-    fun getStoredVideos(context: Context): List<File> {
-        val drafts = getDraftsDir(context).listFiles()?.filter { it.isFile && it.extension == "mp4" } ?: emptyList()
-        val downloads = getDownloadsDir(context).listFiles()?.filter { it.isFile && it.extension == "mp4" } ?: emptyList()
-        return (drafts + downloads).sortedByDescending { it.lastModified() }
-    }
-
-    fun getDirSizeBytes(dir: File): Long {
-        if (!dir.exists()) return 0L
-        var total = 0L
-        dir.listFiles()?.forEach { f ->
-            total += if (f.isDirectory) getDirSizeBytes(f) else f.length()
-        }
-        return total
-    }
-
-    fun getTotalAppMediaBytes(context: Context): Long {
-        return getDirSizeBytes(getDownloadsDir(context)) +
-            getDirSizeBytes(getDraftsDir(context)) +
-            getDirSizeBytes(context.cacheDir)
-    }
-
-    fun clearDownloads(context: Context): Long {
-        val freed = getDirSizeBytes(getDownloadsDir(context))
-        getDownloadsDir(context).listFiles()?.forEach { it.deleteRecursively() }
-        return freed
-    }
-
-    fun clearDrafts(context: Context): Long {
-        val freed = getDirSizeBytes(getDraftsDir(context))
-        getDraftsDir(context).listFiles()?.forEach { it.deleteRecursively() }
-        return freed
-    }
-
-    fun clearCache(context: Context): Long {
-        val freed = getDirSizeBytes(context.cacheDir)
-        context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
-        return freed
-    }
-
-    fun clearEverything(context: Context): Long {
-        return clearDownloads(context) + clearDrafts(context) + clearCache(context)
-    }
-
-    fun formatBytes(bytes: Long): String {
-        val mb = bytes / (1024.0 * 1024.0)
-        return if (mb >= 1024.0) {
-            String.format(Locale.US, "%.2f GB", mb / 1024.0)
-        } else {
-            String.format(Locale.US, "%.1f MB", mb)
-        }
-    }
-}
-
-object UpdateManager {
-
-    private val executor = Executors.newSingleThreadExecutor()
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private var activeDialog: AlertDialog? = null
-
-    fun checkForMandatoryUpdate(activity: Activity) {
-        if (!AppConfig.isConfigured()) return
-
-        executor.execute {
-            try {
-                val checkUrl = "${AppConfig.getVersionJsonUrl()}?t=${System.currentTimeMillis()}"
-                val conn = (URL(checkUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 8000
-                    readTimeout = 8000
-                }
-                if (conn.responseCode != 200) return@execute
-
-                val jsonStr = conn.inputStream.bufferedReader().use { it.readText() }
-                conn.disconnect()
-
-                val json = JSONObject(jsonStr)
-                val remoteCode = json.getInt("versionCode")
-                val remoteName = json.optString("versionName", "$remoteCode")
-                val apkUrl = json.getString("apkUrl")
-                val changelog = json.optString("changelog", "New update available on GitHub.")
-
-                if (remoteCode > BuildConfig.VERSION_CODE) {
-                    mainHandler.post {
-                        if (!activity.isFinishing && !activity.isDestroyed) {
-                            showForceUpdateDialog(activity, remoteName, apkUrl, changelog)
-                        }
-                    }
-                }
-            } catch (_: Exception) {
-            }
-        }
-    }
-
-    private fun showForceUpdateDialog(
-        activity: Activity,
-        versionName: String,
-        apkUrl: String,
-        changelog: String
-    ) {
-        if (activeDialog?.isShowing == true) return
-
-        val container = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(50, 30, 50, 20)
-        }
-        val msgView = TextView(activity).apply {
-            text = "Naya Update v$versionName GitHub par aa gaya hai!\n\n$changelog\n\nApp use karne ke liye update karna zaroori hai."
-            textSize = 14f
-        }
-        val progressBar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            visibility = View.GONE
-        }
-        val statusView = TextView(activity).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            textSize = 12f
-            visibility = View.GONE
-        }
-        container.addView(msgView)
-        container.addView(progressBar)
-        container.addView(statusView)
-
-        val dialog = AlertDialog.Builder(activity)
-            .setTitle("Mandatory Update Required")
-            .setView(container)
-            .setCancelable(false)
-            .setPositiveButton("Update Now", null)
-            .create()
-
-        dialog.setCanceledOnTouchOutside(false)
-        dialog.setOnShowListener {
-            val btn = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-            btn.setOnClickListener {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                    !activity.packageManager.canRequestPackageInstalls()
-                ) {
-                    Toast.makeText(activity, "Allow 'Install Unknown Apps' then press Update again", Toast.LENGTH_LONG).show()
-                    val intent = Intent(
-                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:${activity.packageName}")
-                    )
-                    activity.startActivity(intent)
-                    return@setOnClickListener
-                }
-
-                btn.isEnabled = false
-                progressBar.visibility = View.VISIBLE
-                statusView.visibility = View.VISIBLE
-                statusView.text = "Downloading update..."
-                downloadAndInstallApk(activity, apkUrl, progressBar, statusView, btn)
-            }
-        }
-
-        activeDialog = dialog
-        dialog.show()
-    }
-
-    private fun downloadAndInstallApk(
-        activity: Activity,
-        apkUrl: String,
-        progressBar: ProgressBar,
-        statusView: TextView,
-        btn: Button
-    ) {
-        executor.execute {
-            try {
-                val apkFile = File(activity.cacheDir, "update.apk")
-                if (apkFile.exists()) apkFile.delete()
-
-                val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
-                    instanceFollowRedirects = true
-                    connectTimeout = 15000
-                    readTimeout = 30000
-                }
-                val totalLen = conn.contentLengthLong
-                var downloaded = 0L
-
-                conn.inputStream.use { input ->
-                    FileOutputStream(apkFile).use { output ->
-                        val buf = ByteArray(8192)
-                        var read: Int
-                        while (input.read(buf).also { read = it } != -1) {
-                            output.write(buf, 0, read)
-                            downloaded += read
-                            if (totalLen > 0) {
-                                val pct = ((downloaded * 100) / totalLen).toInt().coerceIn(0, 100)
-                                mainHandler.post {
-                                    progressBar.progress = pct
-                                    statusView.text = "Downloading: $pct%"
-                                }
-                            }
-                        }
-                    }
-                }
-                conn.disconnect()
-
-                mainHandler.post {
-                    statusView.text = "Installing..."
-                    btn.isEnabled = true
-                    val apkUri = FileProvider.getUriForFile(
-                        activity,
-                        "${activity.packageName}.fileprovider",
-                        apkFile
-                    )
-                    val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(apkUri, "application/vnd.android.package-archive")
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    activity.startActivity(installIntent)
-                }
-            } catch (e: Exception) {
-                mainHandler.post {
-                    btn.isEnabled = true
-                    statusView.text = "Download failed: ${e.message}"
-                }
-            }
-        }
-    }
-}
+import kotlin.math.*
 
 @OptIn(UnstableApi::class)
 class MainActivity : AppCompatActivity() {
@@ -425,14 +55,12 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var tvStorageInfo: TextView
     private lateinit var btnCleanStorage: Button
-
     private lateinit var etYoutubeUrl: EditText
     private lateinit var btnPasteUrl: Button
     private lateinit var btnDownloadYt: Button
     private lateinit var ytProgressLayout: LinearLayout
     private lateinit var ytProgressBar: ProgressBar
     private lateinit var tvYtStatus: TextView
-
     private lateinit var btnPickVideo: Button
     private lateinit var btnAppDrafts: Button
     private lateinit var tvVideoInfo: TextView
@@ -507,23 +135,23 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnShareVideo: Button
 
     private var selectedVideoUri: Uri? = null
+    private var selectedRawFile: File? = null
     private var currentDraftFile: File? = null
-    private var isBaseAlreadyCut: Boolean = false
-    private var saveToGalleryAfterExport: Boolean = false
-    private var lastAutoPromptedUrl: String = ""
+    private var isBaseAlreadyCut = false
+    private var saveToGalleryAfterExport = false
+    private var lastAutoPromptedUrl = ""
 
-    private var videoDurationMs: Long = 0L
-    private var videoWidth: Int = 1080
-    private var videoHeight: Int = 1920
-    private var videoBitrate: Int = 8_000_000
-
+    private var videoDurationMs = 0L
+    private var videoWidth = 1080
+    private var videoHeight = 1920
+    private var videoBitrate = 8_000_000
     private var overlayImgUri: Uri? = null
     private var musicUri: Uri? = null
 
     private var exoPlayer: ExoPlayer? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var musicPreviewPlayer: MediaPlayer? = null
-    private var isCompareBefore: Boolean = false
+    private var isCompareBefore = false
 
     private var activeTransformer: Transformer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -537,51 +165,32 @@ class MainActivity : AppCompatActivity() {
     private var presetsList: List<AdjustPreset> = emptyList()
 
     private val textColorNames = arrayOf("White", "Yellow", "Red", "Cyan", "Green", "Black")
-    private val textColorValues = intArrayOf(
-        Color.WHITE, Color.YELLOW, Color.parseColor("#FF4444"),
-        Color.CYAN, Color.parseColor("#22C55E"), Color.BLACK
-    )
-    private val posOptions = arrayOf(
-        "Bottom Center", "Top Center", "Center",
-        "Top Left", "Top Right", "Bottom Left", "Bottom Right"
-    )
+    private val textColorValues = intArrayOf(Color.WHITE, Color.YELLOW, Color.parseColor("#FF4444"), Color.CYAN, Color.parseColor("#22C55E"), Color.BLACK)
+    private val posOptions = arrayOf("Bottom Center", "Top Center", "Center", "Top Left", "Top Right", "Bottom Left", "Bottom Right")
 
     private val pickVideoGalleryLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-        val uri = res.data?.data
-        if (res.resultCode == RESULT_OK && uri != null) {
-            isBaseAlreadyCut = false
-            currentDraftFile = null
-            onVideoPicked(uri)
+        res.data?.data?.let {
+            selectedRawFile = null; currentDraftFile = null; isBaseAlreadyCut = false
+            onVideoPicked(it)
         }
     }
-
     private val pickVideoFallbackLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            isBaseAlreadyCut = false
-            currentDraftFile = null
-            onVideoPicked(uri)
+        uri?.let {
+            selectedRawFile = null; currentDraftFile = null; isBaseAlreadyCut = false
+            onVideoPicked(it)
         }
     }
-
     private val pickImageGalleryLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-        val uri = res.data?.data
-        if (res.resultCode == RESULT_OK && uri != null) onOverlayImagePicked(uri)
+        res.data?.data?.let { onOverlayImagePicked(it) }
     }
-
     private val pickImageFallbackLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) onOverlayImagePicked(uri)
+        uri?.let { onOverlayImagePicked(it) }
     }
-
     private val pickMusicLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            musicUri = uri
-            tvMusicName.text = "Music: " + getDisplayName(uri)
-            prepareMusicPreview(uri)
-        }
+        uri?.let { musicUri = it; tvMusicName.text = "Music: " + getDisplayName(it); prepareMusicPreview(it) }
     }
-
     private val storagePermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) onGallerySaveRequested() else toast("Gallery mein save karne ke liye storage permission chahiye")
+        if (granted) onGallerySaveRequested() else toast("Storage permission chahiye")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -592,7 +201,7 @@ class MainActivity : AppCompatActivity() {
         setupSpinners()
         loadPresetsSpinner()
         initPlayer()
-        initYouTubeEngineAsync()
+        bgExecutor.execute { try { ensureYouTubeEngineBlocking() } catch (_: Exception) {} }
         setupListeners()
         updateStorageUi()
         updateActiveAdjustsSummary()
@@ -615,14 +224,12 @@ class MainActivity : AppCompatActivity() {
     private fun bindViews() {
         tvStorageInfo = findViewById(R.id.tvStorageInfo)
         btnCleanStorage = findViewById(R.id.btnCleanStorage)
-
         etYoutubeUrl = findViewById(R.id.etYoutubeUrl)
         btnPasteUrl = findViewById(R.id.btnPasteUrl)
         btnDownloadYt = findViewById(R.id.btnDownloadYt)
         ytProgressLayout = findViewById(R.id.ytProgressLayout)
         ytProgressBar = findViewById(R.id.ytProgressBar)
         tvYtStatus = findViewById(R.id.tvYtStatus)
-
         btnPickVideo = findViewById(R.id.btnPickVideo)
         btnAppDrafts = findViewById(R.id.btnAppDrafts)
         tvVideoInfo = findViewById(R.id.tvVideoInfo)
@@ -704,11 +311,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadPresetsSpinner() {
         presetsList = presetManager.getCustomPresets()
-        val names = if (presetsList.isEmpty()) {
-            listOf("Abhi koi saved preset nahi hai")
-        } else {
-            presetsList.map { it.name }
-        }
+        val names = if (presetsList.isEmpty()) listOf("Abhi koi saved preset nahi hai") else presetsList.map { it.name }
         spinnerPresets.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, names)
     }
 
@@ -720,28 +323,19 @@ class MainActivity : AppCompatActivity() {
                 btnPreviewPlay.text = if (isPlaying) "Pause Preview" else "Play Preview"
                 syncMusicPlayback(isPlaying)
             }
-
-            override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                setupLoudnessEnhancer(audioSessionId)
-            }
+            override fun onAudioSessionIdChanged(audioSessionId: Int) { setupLoudnessEnhancer(audioSessionId) }
         })
         exoPlayer = player
         playerView.useController = false
         playerView.player = player
-        playerView.setOnClickListener {
-            val p = exoPlayer ?: return@setOnClickListener
-            if (p.isPlaying) p.pause() else p.play()
-        }
+        playerView.setOnClickListener { exoPlayer?.let { if (it.isPlaying) it.pause() else it.play() } }
     }
 
     private fun setupLoudnessEnhancer(sessionId: Int) {
         try { loudnessEnhancer?.release() } catch (_: Exception) {}
         loudnessEnhancer = null
         if (sessionId != C.AUDIO_SESSION_ID_UNSET && sessionId != 0) {
-            try {
-                loudnessEnhancer = LoudnessEnhancer(sessionId)
-                applyPreviewVolume()
-            } catch (_: Exception) {}
+            try { loudnessEnhancer = LoudnessEnhancer(sessionId); applyPreviewVolume() } catch (_: Exception) {}
         }
     }
 
@@ -759,8 +353,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             p.volume = 1f
             try {
-                val gainMb = (2000.0 * log10(vol.toDouble())).roundToInt().coerceIn(0, 1500)
-                loudnessEnhancer?.setTargetGain(gainMb)
+                loudnessEnhancer?.setTargetGain((2000.0 * log10(vol.toDouble())).roundToInt().coerceIn(0, 1500))
                 loudnessEnhancer?.enabled = true
             } catch (_: Exception) {}
         }
@@ -774,19 +367,9 @@ class MainActivity : AppCompatActivity() {
         ytEngineReady = true
     }
 
-    private fun initYouTubeEngineAsync() {
-        bgExecutor.execute {
-            try {
-                ensureYouTubeEngineBlocking()
-            } catch (_: Exception) {
-            }
-        }
-    }
-
     private fun handleIncomingShareIntent(intent: Intent?) {
         if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
-            val shared = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
-            val cleanUrl = extractYoutubeUrl(shared)
+            val cleanUrl = extractYoutubeUrl(intent.getStringExtra(Intent.EXTRA_TEXT) ?: return)
             if (cleanUrl.contains("youtube.com") || cleanUrl.contains("youtu.be")) {
                 lastAutoPromptedUrl = cleanUrl
                 etYoutubeUrl.setText(cleanUrl)
@@ -796,18 +379,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun extractYoutubeUrl(raw: String): String {
-        val urlRegex = Regex("(https?://(?:www\\.|m\\.)?(?:youtube\\.com|youtu\\.be)/\\S+)")
-        return urlRegex.find(raw)?.value ?: raw.trim()
+        return Regex("(https?://(?:www\\.|m\\.)?(?:youtube\\.com|youtu\\.be)/\\S+)").find(raw)?.value ?: raw.trim()
     }
 
     private fun normalizeYoutubeUrl(rawUrl: String): String {
-        val shortsRegex = Regex("(?:youtube\\.com/shorts/)([A-Za-z0-9_-]{6,})")
-        shortsRegex.find(rawUrl)?.groupValues?.getOrNull(1)?.let { id ->
-            return "https://www.youtube.com/watch?v=$id"
+        Regex("(?:youtube\\.com/shorts/)([A-Za-z0-9_-]{6,})").find(rawUrl)?.groupValues?.getOrNull(1)?.let {
+            return "https://www.youtube.com/watch?v=$it"
         }
-        val shortLinkRegex = Regex("(?:youtu\\.be/)([A-Za-z0-9_-]{6,})")
-        shortLinkRegex.find(rawUrl)?.groupValues?.getOrNull(1)?.let { id ->
-            return "https://www.youtube.com/watch?v=$id"
+        Regex("(?:youtu\\.be/)([A-Za-z0-9_-]{6,})").find(rawUrl)?.groupValues?.getOrNull(1)?.let {
+            return "https://www.youtube.com/watch?v=$it"
         }
         return rawUrl
     }
@@ -824,16 +404,12 @@ class MainActivity : AppCompatActivity() {
         setupCollapsible(headerAdjust, contentAdjust, arrowAdjust)
         setupCollapsible(headerOverlay, contentOverlay, arrowOverlay)
         setupCollapsible(headerMusic, contentMusic, arrowMusic)
-
         btnCleanStorage.setOnClickListener { showStorageCleanupDialog() }
 
         etYoutubeUrl.addTextChangedListener(object : TextWatcher {
             override fun afterTextChanged(s: Editable?) {
-                val raw = s?.toString() ?: return
-                val cleanUrl = extractYoutubeUrl(raw)
-                if ((cleanUrl.contains("youtube.com/") || cleanUrl.contains("youtu.be/")) &&
-                    cleanUrl != lastAutoPromptedUrl
-                ) {
+                val cleanUrl = extractYoutubeUrl(s?.toString() ?: return)
+                if ((cleanUrl.contains("youtube.com/") || cleanUrl.contains("youtu.be/")) && cleanUrl != lastAutoPromptedUrl) {
                     lastAutoPromptedUrl = cleanUrl
                     showQualityDialogAndDownload(cleanUrl)
                 }
@@ -844,18 +420,12 @@ class MainActivity : AppCompatActivity() {
 
         btnPasteUrl.setOnClickListener {
             val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            val clipText = cb.primaryClip?.getItemAt(0)?.text?.toString() ?: ""
-            val cleanUrl = extractYoutubeUrl(clipText)
+            val cleanUrl = extractYoutubeUrl(cb.primaryClip?.getItemAt(0)?.text?.toString() ?: "")
             if (cleanUrl.contains("youtube.com") || cleanUrl.contains("youtu.be")) {
                 lastAutoPromptedUrl = cleanUrl
                 etYoutubeUrl.setText(cleanUrl)
                 showQualityDialogAndDownload(cleanUrl)
-            } else if (cleanUrl.isNotBlank()) {
-                etYoutubeUrl.setText(cleanUrl)
-                toast("Valid YouTube link paste karein")
-            } else {
-                toast("Clipboard khaali hai")
-            }
+            } else toast("Clipboard mein valid YouTube link nahi hai")
         }
 
         btnDownloadYt.setOnClickListener {
@@ -870,173 +440,104 @@ class MainActivity : AppCompatActivity() {
 
         btnPickVideo.setOnClickListener {
             try {
-                val intent = Intent(Intent.ACTION_PICK, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
-                intent.type = "video/*"
-                pickVideoGalleryLauncher.launch(intent)
-            } catch (_: Exception) {
-                pickVideoFallbackLauncher.launch(arrayOf("video/*"))
-            }
+                pickVideoGalleryLauncher.launch(Intent(Intent.ACTION_PICK, MediaStore.Video.Media.EXTERNAL_CONTENT_URI).apply { type = "video/*" })
+            } catch (_: Exception) { pickVideoFallbackLauncher.launch(arrayOf("video/*")) }
         }
 
         btnAppDrafts.setOnClickListener { showInAppVideosDialog() }
-
-        btnPreviewPlay.setOnClickListener {
-            val p = exoPlayer ?: return@setOnClickListener
-            if (p.isPlaying) {
-                p.pause()
-            } else {
-                if (p.playbackState == Player.STATE_ENDED) p.seekTo(0)
-                p.play()
-            }
-        }
-
-        btnCompare.setOnClickListener {
-            isCompareBefore = !isCompareBefore
-            updateCompareUi()
-            refreshPreview(forceSeek = false)
-        }
+        btnPreviewPlay.setOnClickListener { exoPlayer?.let { if (it.isPlaying) it.pause() else it.play() } }
+        btnCompare.setOnClickListener { isCompareBefore = !isCompareBefore; updateCompareUi(); refreshPreview(false) }
 
         btnApplyPreset.setOnClickListener {
-            if (presetsList.isEmpty()) {
-                toast("Pehle apna ek preset bana kar Save karein!")
-                return@setOnClickListener
-            }
+            if (presetsList.isEmpty()) { toast("Pehle apna ek preset Save karein!"); return@setOnClickListener }
             val idx = spinnerPresets.selectedItemPosition
-            if (idx in presetsList.indices) {
-                applyPreset(presetsList[idx])
-                toast("Applied: ${presetsList[idx].name}")
-            }
+            if (idx in presetsList.indices) { applyPreset(presetsList[idx]); toast("Applied: ${presetsList[idx].name}") }
         }
-
         btnSavePreset.setOnClickListener { showSavePresetDialog() }
-
         btnDeletePreset.setOnClickListener {
-            if (presetsList.isEmpty()) return@setOnClickListener
             val idx = spinnerPresets.selectedItemPosition
             if (idx in presetsList.indices) {
                 val p = presetsList[idx]
                 presetManager.deleteCustomPreset(p.name)
                 loadPresetsSpinner()
-                toast("Deleted preset: ${p.name}")
+                toast("Deleted: ${p.name}")
             }
         }
-
-        btnResetAdjust.setOnClickListener {
-            resetAllAdjustments()
-            isCompareBefore = false
-            updateCompareUi()
-            schedulePreviewRefresh(immediate = true)
-        }
+        btnResetAdjust.setOnClickListener { resetAllAdjustments(); isCompareBefore = false; updateCompareUi(); schedulePreviewRefresh(true) }
 
         val onSeek = { onUpdate: (Int) -> Unit, isAdjust: Boolean ->
             object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     onUpdate(p)
                     if (isAdjust && fromUser) {
-                        if (isCompareBefore) {
-                            isCompareBefore = false
-                            updateCompareUi()
-                        }
+                        if (isCompareBefore) { isCompareBefore = false; updateCompareUi() }
                         updateActiveAdjustsSummary()
-                        schedulePreviewRefresh(immediate = false)
+                        schedulePreviewRefresh(false)
                     }
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
-                override fun onStopTrackingTouch(sb: SeekBar?) {
-                    if (isAdjust) schedulePreviewRefresh(immediate = true)
-                }
+                override fun onStopTrackingTouch(sb: SeekBar?) { if (isAdjust) schedulePreviewRefresh(true) }
             }
         }
 
-        seekBrightness.setOnSeekBarChangeListener(onSeek({ p -> tvBrightnessVal.text = "Brightness: ${p - 100}" }, true))
-        seekContrast.setOnSeekBarChangeListener(onSeek({ p -> tvContrastVal.text = "Contrast: ${p - 100}" }, true))
-        seekSaturation.setOnSeekBarChangeListener(onSeek({ p -> tvSaturationVal.text = "Saturation: ${p - 100}" }, true))
-        seekLightness.setOnSeekBarChangeListener(onSeek({ p -> tvLightnessVal.text = "Exposure / Lightness: ${p - 100}" }, true))
-        seekShadows.setOnSeekBarChangeListener(onSeek({ p -> tvShadowsVal.text = "Shadows: ${p - 50}" }, true))
-        seekHighlights.setOnSeekBarChangeListener(onSeek({ p -> tvHighlightsVal.text = "Highlights: ${p - 50}" }, true))
-        seekWarmth.setOnSeekBarChangeListener(onSeek({ p -> tvWarmthVal.text = "Warmth / Temperature: ${p - 50}" }, true))
-        seekTint.setOnSeekBarChangeListener(onSeek({ p -> tvTintVal.text = "Tint (Green / Magenta): ${p - 50}" }, true))
-        seekHue.setOnSeekBarChangeListener(onSeek({ p -> tvHueVal.text = "Hue / Color Shift: ${p - 180}°" }, true))
+        seekBrightness.setOnSeekBarChangeListener(onSeek({ tvBrightnessVal.text = "Brightness: ${it - 100}" }, true))
+        seekContrast.setOnSeekBarChangeListener(onSeek({ tvContrastVal.text = "Contrast: ${it - 100}" }, true))
+        seekSaturation.setOnSeekBarChangeListener(onSeek({ tvSaturationVal.text = "Saturation: ${it - 100}" }, true))
+        seekLightness.setOnSeekBarChangeListener(onSeek({ tvLightnessVal.text = "Exposure / Lightness: ${it - 100}" }, true))
+        seekShadows.setOnSeekBarChangeListener(onSeek({ tvShadowsVal.text = "Shadows: ${it - 50}" }, true))
+        seekHighlights.setOnSeekBarChangeListener(onSeek({ tvHighlightsVal.text = "Highlights: ${it - 50}" }, true))
+        seekWarmth.setOnSeekBarChangeListener(onSeek({ tvWarmthVal.text = "Warmth / Temperature: ${it - 50}" }, true))
+        seekTint.setOnSeekBarChangeListener(onSeek({ tvTintVal.text = "Tint (Green / Magenta): ${it - 50}" }, true))
+        seekHue.setOnSeekBarChangeListener(onSeek({ tvHueVal.text = "Hue / Color Shift: ${it - 180}°" }, true))
 
         etOverlayText.addTextChangedListener(object : TextWatcher {
-            override fun afterTextChanged(s: Editable?) {
-                isCompareBefore = false
-                updateCompareUi()
-                schedulePreviewRefresh(immediate = false)
-            }
+            override fun afterTextChanged(s: Editable?) { isCompareBefore = false; updateCompareUi(); schedulePreviewRefresh(false) }
             override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
             override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
         })
 
         val itemSel = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
-                isCompareBefore = false
-                updateCompareUi()
-                schedulePreviewRefresh(immediate = false)
+                isCompareBefore = false; updateCompareUi(); schedulePreviewRefresh(false)
             }
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
         spinnerTextColor.onItemSelectedListener = itemSel
         spinnerOverlayPos.onItemSelectedListener = itemSel
-        switchTextBg.setOnCheckedChangeListener { _, _ ->
-            isCompareBefore = false
-            updateCompareUi()
-            schedulePreviewRefresh(immediate = true)
-        }
+        switchTextBg.setOnCheckedChangeListener { _, _ -> isCompareBefore = false; updateCompareUi(); schedulePreviewRefresh(true) }
 
-        seekTextSize.setOnSeekBarChangeListener(onSeek({ p -> tvTextSizeVal.text = "Text Size: ${p + 16}" }, true))
-        seekOverlayScale.setOnSeekBarChangeListener(onSeek({ p -> tvOverlayScaleVal.text = "Image Overlay Size: ${p + 10}%" }, true))
-        seekOverlayAlpha.setOnSeekBarChangeListener(onSeek({ p -> tvOverlayAlphaVal.text = "Overlay Opacity: ${p + 10}%" }, true))
+        seekTextSize.setOnSeekBarChangeListener(onSeek({ tvTextSizeVal.text = "Text Size: ${it + 16}" }, true))
+        seekOverlayScale.setOnSeekBarChangeListener(onSeek({ tvOverlayScaleVal.text = "Image Overlay Size: ${it + 10}%" }, true))
+        seekOverlayAlpha.setOnSeekBarChangeListener(onSeek({ tvOverlayAlphaVal.text = "Overlay Opacity: ${it + 10}%" }, true))
 
         btnPickOverlayImg.setOnClickListener {
-            try {
-                val intent = Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
-                intent.type = "image/*"
-                pickImageGalleryLauncher.launch(intent)
-            } catch (_: Exception) {
-                pickImageFallbackLauncher.launch(arrayOf("image/*"))
-            }
+            try { pickImageGalleryLauncher.launch(Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI).apply { type = "image/*" }) }
+            catch (_: Exception) { pickImageFallbackLauncher.launch(arrayOf("image/*")) }
         }
-        btnClearOverlayImg.setOnClickListener {
-            overlayImgUri = null
-            tvOverlayImgName.text = "No image overlay selected"
-            schedulePreviewRefresh(immediate = true)
-        }
+        btnClearOverlayImg.setOnClickListener { overlayImgUri = null; tvOverlayImgName.text = "No image overlay selected"; schedulePreviewRefresh(true) }
 
         btnPickMusic.setOnClickListener { pickMusicLauncher.launch(arrayOf("audio/*")) }
-        btnClearMusic.setOnClickListener {
-            musicUri = null
-            tvMusicName.text = "No music selected"
-            releaseMusicPreview()
-        }
+        btnClearMusic.setOnClickListener { musicUri = null; tvMusicName.text = "No music selected"; releaseMusicPreview() }
 
-        seekVideoVol.setOnSeekBarChangeListener(onSeek({ p ->
-            tvVideoVolVal.text = "Original Video Volume (Boost up to 300%): $p%"
-            applyPreviewVolume()
-            updateActiveAdjustsSummary()
+        seekVideoVol.setOnSeekBarChangeListener(onSeek({
+            tvVideoVolVal.text = "Original Video Volume (Boost up to 300%): $it%"
+            applyPreviewVolume(); updateActiveAdjustsSummary()
         }, false))
-        seekMusicVol.setOnSeekBarChangeListener(onSeek({ p ->
-            tvMusicVolVal.text = "Music Volume: $p%"
-            val mv = (p / 100f).coerceAtMost(1f)
+        seekMusicVol.setOnSeekBarChangeListener(onSeek({
+            tvMusicVolVal.text = "Music Volume: $it%"
+            val mv = (it / 100f).coerceAtMost(1f)
             if (!isCompareBefore) musicPreviewPlayer?.setVolume(mv, mv)
         }, false))
 
         btnExport.setOnClickListener {
-            if (selectedVideoUri == null) {
-                toast("Pehle YouTube link dalein ya video select karein")
-                return@setOnClickListener
-            }
+            if (selectedVideoUri == null) { toast("Pehle video select karein"); return@setOnClickListener }
             saveToGalleryAfterExport = false
             startExportToPrivateStorage()
         }
-
         btnCancelExport.setOnClickListener { cancelExport() }
 
         btnSaveToGallery.setOnClickListener {
-            if (selectedVideoUri == null && currentDraftFile == null) {
-                toast("Pehle video select/download karein!")
-                return@setOnClickListener
-            }
+            if (selectedVideoUri == null && currentDraftFile == null) { toast("Pehle video select karein!"); return@setOnClickListener }
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
                 ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
             ) {
@@ -1050,12 +551,9 @@ class MainActivity : AppCompatActivity() {
             val draft = currentDraftFile ?: return@setOnClickListener
             if (!draft.exists()) return@setOnClickListener
             val shareUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", draft)
-            val share = Intent(Intent.ACTION_SEND).apply {
-                type = "video/mp4"
-                putExtra(Intent.EXTRA_STREAM, shareUri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            startActivity(Intent.createChooser(share, "Share Video"))
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                type = "video/mp4"; putExtra(Intent.EXTRA_STREAM, shareUri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }, "Share Video"))
         }
     }
 
@@ -1070,68 +568,52 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showQualityDialogAndDownload(url: String) {
-        val labels = arrayOf("1080p Full HD (Best)", "720p HD", "480p SD", "360p Low (Data Saver)")
+        val labels = arrayOf("1080p Full HD (Best)", "720p HD", "480p SD", "360p Low (Fast)")
         val heights = intArrayOf(1080, 720, 480, 360)
-
         AlertDialog.Builder(this)
-            .setTitle("Quality Choose Karein (Direct App Mein Aayega)")
-            .setItems(labels) { _, which ->
-                startYouTubeDownloadAndAutoCut(normalizeYoutubeUrl(url), heights[which], labels[which])
-            }
+            .setTitle("Quality Choose Karein (Turant App Mein Aayega)")
+            .setItems(labels) { _, which -> startYouTubeDownloadFast(normalizeYoutubeUrl(url), heights[which], labels[which]) }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
-    private fun runYtDlpAttempt(
-        cleanUrl: String,
-        maxHeight: Int,
-        qualityLabel: String,
-        outTemplate: String,
-        playerClient: String?
-    ) {
+    private fun runYtDlpAttempt(url: String, maxHeight: Int, label: String, outTemplate: String, client: String?) {
         val formatSpec =
-            "bestvideo[height<=$maxHeight][ext=mp4]+bestaudio[ext=m4a]/" +
-                "bestvideo[height<=$maxHeight]+bestaudio/" +
-                "best[height<=$maxHeight]/best"
-
-        val request = YoutubeDLRequest(cleanUrl).apply {
+            "bestvideo[vcodec^=avc1][height<=$maxHeight]+bestaudio[acodec^=mp4a]/" +
+                "bestvideo[ext=mp4][height<=$maxHeight]+bestaudio[ext=m4a]/" +
+                "best[ext=mp4][height<=$maxHeight]/best[height<=$maxHeight]/best"
+        val req = YoutubeDLRequest(url).apply {
             addOption("-f", formatSpec)
             addOption("--merge-output-format", "mp4")
+            addOption("-N", "4")
             addOption("--no-playlist")
-            if (!playerClient.isNullOrBlank()) {
-                addOption("--extractor-args", "youtube:player_client=$playerClient")
-            }
+            if (!client.isNullOrBlank()) addOption("--extractor-args", "youtube:player_client=$client")
             addOption("-o", outTemplate)
         }
-
-        YoutubeDL.getInstance().execute(request) { progress, etaInSeconds, line ->
+        YoutubeDL.getInstance().execute(req) { progress, eta, line ->
             mainHandler.post {
                 if (progress >= 0) {
                     ytProgressBar.isIndeterminate = false
                     ytProgressBar.progress = progress.toInt().coerceIn(0, 100)
-                    tvYtStatus.text = "Downloading ($qualityLabel): ${progress.toInt()}% • ETA ${etaInSeconds}s"
-                } else if (!line.isNullOrBlank()) {
-                    tvYtStatus.text = line.take(65)
-                }
+                    tvYtStatus.text = "Downloading ($label): ${progress.toInt()}% • ETA ${eta}s"
+                } else if (!line.isNullOrBlank()) tvYtStatus.text = line.take(65)
             }
         }
     }
 
-    private fun startYouTubeDownloadAndAutoCut(url: String, maxHeight: Int, qualityLabel: String) {
+    private fun startYouTubeDownloadFast(url: String, maxHeight: Int, qualityLabel: String) {
         btnDownloadYt.isEnabled = false
         ytProgressLayout.visibility = View.VISIBLE
         ytProgressBar.isIndeterminate = true
-        tvYtStatus.text = "Preparing $qualityLabel..."
+        tvYtStatus.text = "Fast downloading $qualityLabel..."
 
         bgExecutor.execute {
             try {
                 ensureYouTubeEngineBlocking()
                 val outDir = StorageHelper.getDownloadsDir(this)
-                val outTemplate = File(outDir, "yt_raw_${System.currentTimeMillis()}.%(ext)s").absolutePath
-
+                val outTemplate = File(outDir, "yt_${maxHeight}p_${System.currentTimeMillis()}.%(ext)s").absolutePath
                 var lastErr: Exception? = null
                 val clients = listOf("android_vr,tv", "web_safari,mweb", null)
-
                 for ((idx, client) in clients.withIndex()) {
                     try {
                         if (idx == 1) {
@@ -1139,269 +621,131 @@ class MainActivity : AppCompatActivity() {
                             try { YoutubeDL.getInstance().updateYoutubeDL(applicationContext) } catch (_: Exception) {}
                         }
                         runYtDlpAttempt(url, maxHeight, qualityLabel, outTemplate, client)
-                        lastErr = null
-                        break
-                    } catch (e: Exception) {
-                        lastErr = e
-                    }
+                        lastErr = null; break
+                    } catch (e: Exception) { lastErr = e }
                 }
-
                 if (lastErr != null) throw lastErr
 
-                val rawFile = outDir.listFiles()
-                    ?.filter { it.isFile && it.extension == "mp4" }
-                    ?.maxByOrNull { it.lastModified() }
-
+                val dlFile = outDir.listFiles()?.filter { it.isFile && it.extension == "mp4" }?.maxByOrNull { it.lastModified() }
                 mainHandler.post {
-                    if (rawFile != null && rawFile.exists()) {
-                        autoCut5SecondsImmediately(rawFile)
-                    } else {
-                        btnDownloadYt.isEnabled = true
-                        ytProgressLayout.visibility = View.GONE
-                        toast("Download failed — MP4 nahi mili")
-                    }
+                    btnDownloadYt.isEnabled = true
+                    ytProgressLayout.visibility = View.GONE
+                    updateStorageUi()
+                    if (dlFile != null && dlFile.exists()) {
+                        selectedRawFile = dlFile
+                        currentDraftFile = null
+                        isBaseAlreadyCut = false
+                        resetAllAdjustments()
+                        onVideoPicked(Uri.fromFile(dlFile))
+                        btnSaveToGallery.visibility = View.VISIBLE
+                        tvResultInfo.visibility = View.VISIBLE
+                        tvResultInfo.text = "Video turant load ho gaya! (5s cut preview live hai — Adjust karein ya Save dabayein)"
+                    } else toast("Download failed — MP4 nahi mili")
                 }
             } catch (e: Exception) {
                 mainHandler.post {
                     btnDownloadYt.isEnabled = true
                     ytProgressLayout.visibility = View.GONE
-                    toast("YouTube Download Error: ${e.message}")
+                    toast("YouTube Error: ${e.message}")
                 }
             }
         }
-    }
-
-    private fun autoCut5SecondsImmediately(rawFile: File) {
-        val ret = MediaMetadataRetriever()
-        var dur = 0L
-        var br = 12_000_000
-        try {
-            ret.setDataSource(rawFile.absolutePath)
-            dur = ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-            val origBr = ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull() ?: 0
-            if (origBr > 0) br = origBr.coerceIn(5_000_000, 28_000_000)
-        } catch (_: Exception) {
-        } finally {
-            try { ret.release() } catch (_: Exception) {}
-        }
-
-        if (dur <= EXACT_CUT_MS) {
-            rawFile.delete()
-            btnDownloadYt.isEnabled = true
-            ytProgressLayout.visibility = View.GONE
-            toast("Video 5 seconds se chhota hai!")
-            return
-        }
-
-        ytProgressBar.isIndeterminate = false
-        ytProgressBar.progress = 0
-        tvYtStatus.text = "Auto-Cutting exact 5.000s..."
-
-        val cutFile = File(StorageHelper.getDraftsDir(this), "cut5s_${System.currentTimeMillis()}.mp4")
-        val clippedItem = buildClippedMediaItem(Uri.fromFile(rawFile))
-        val edited = EditedMediaItem.Builder(clippedItem).build()
-
-        val encoderFactory = DefaultEncoderFactory.Builder(this)
-            .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(br).build())
-            .build()
-
-        val transformer = Transformer.Builder(this)
-            .setEncoderFactory(encoderFactory)
-            .addListener(object : Transformer.Listener {
-                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                    stopProgressPolling()
-                    rawFile.delete()
-                    btnDownloadYt.isEnabled = true
-                    ytProgressLayout.visibility = View.GONE
-
-                    currentDraftFile = cutFile
-                    isBaseAlreadyCut = true
-                    resetAllAdjustments()
-                    updateStorageUi()
-                    onVideoPicked(Uri.fromFile(cutFile))
-
-                    btnSaveToGallery.visibility = View.VISIBLE
-                    btnShareVideo.visibility = View.VISIBLE
-                    tvResultInfo.visibility = View.VISIBLE
-                    tvResultInfo.text = "5.000s Cut Ready! (Gallery mein ABHI SAVE NAHI hua — Adjust karein ya Save to Gallery dabayein)"
-                    toast("Video app mein aa gaya! Upar preview mein dekhein.")
-                }
-
-                override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
-                    stopProgressPolling()
-                    cutFile.delete()
-                    rawFile.delete()
-                    btnDownloadYt.isEnabled = true
-                    ytProgressLayout.visibility = View.GONE
-                    updateStorageUi()
-                    toast("Auto-cut error: ${exportException.message}")
-                }
-            })
-            .build()
-
-        activeTransformer = transformer
-        transformer.start(edited, cutFile.absolutePath)
-
-        val holder = ProgressHolder()
-        val r = object : Runnable {
-            override fun run() {
-                if (activeTransformer !== transformer) return
-                if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) {
-                    val pct = holder.progress.coerceIn(0, 99)
-                    ytProgressBar.progress = pct
-                    tvYtStatus.text = "Auto-Cutting 5.000s... $pct%"
-                }
-                mainHandler.postDelayed(this, 200)
-            }
-        }
-        progressRunnable = r
-        mainHandler.postDelayed(r, 200)
     }
 
     private fun showInAppVideosDialog() {
         val files = StorageHelper.getStoredVideos(this)
-        if (files.isEmpty()) {
-            toast("App storage bilkul khaali hai")
-            return
-        }
-        val names = files.map { f ->
-            "${f.name} (${StorageHelper.formatBytes(f.length())})"
-        }.toTypedArray()
-
+        if (files.isEmpty()) { toast("App storage bilkul khaali hai"); return }
+        val names = files.map { "${it.name} (${StorageHelper.formatBytes(it.length())})" }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle("My App Videos (Gallery Mein Nahi Hai)")
             .setItems(names) { _, idx ->
                 val chosen = files[idx]
-                AlertDialog.Builder(this)
-                    .setTitle(chosen.name)
-                    .setItems(arrayOf("Load & Adjust / Preview", "Save to Gallery", "Delete (Free Space)")) { _, action ->
-                        when (action) {
+                AlertDialog.Builder(this).setTitle(chosen.name)
+                    .setItems(arrayOf("Load & Adjust / Preview", "Save to Gallery", "Delete (Free Space)")) { _, act ->
+                        when (act) {
                             0 -> {
-                                currentDraftFile = chosen
-                                isBaseAlreadyCut = chosen.parentFile?.name == "cut_drafts"
+                                val isDraft = chosen.parentFile?.name == "cut_drafts"
+                                isBaseAlreadyCut = isDraft
+                                currentDraftFile = if (isDraft) chosen else null
+                                selectedRawFile = if (isDraft) null else chosen
                                 onVideoPicked(Uri.fromFile(chosen))
-                                if (isBaseAlreadyCut) {
-                                    btnSaveToGallery.visibility = View.VISIBLE
-                                    btnShareVideo.visibility = View.VISIBLE
+                                btnSaveToGallery.visibility = View.VISIBLE
+                                if (isDraft) btnShareVideo.visibility = View.VISIBLE
+                            }
+                            1 -> {
+                                if (chosen.parentFile?.name == "cut_drafts") saveFileToGallery(chosen)
+                                else {
+                                    isBaseAlreadyCut = false; selectedRawFile = chosen
+                                    onVideoPicked(Uri.fromFile(chosen))
+                                    saveToGalleryAfterExport = true; startExportToPrivateStorage()
                                 }
                             }
-                            1 -> saveFileToGallery(chosen)
                             2 -> {
                                 chosen.delete()
                                 if (currentDraftFile == chosen) currentDraftFile = null
-                                updateStorageUi()
-                                toast("Deleted! Space free ho gaya.")
+                                if (selectedRawFile == chosen) selectedRawFile = null
+                                updateStorageUi(); toast("Deleted! Space free ho gaya.")
                             }
                         }
-                    }
-                    .show()
-            }
-            .setNegativeButton("Close", null)
-            .show()
+                    }.show()
+            }.setNegativeButton("Close", null).show()
     }
 
     private fun showStorageCleanupDialog() {
-        val dlSize = StorageHelper.getDirSizeBytes(StorageHelper.getDownloadsDir(this))
-        val draftSize = StorageHelper.getDirSizeBytes(StorageHelper.getDraftsDir(this))
-        val cacheSize = StorageHelper.getDirSizeBytes(cacheDir)
-        val total = dlSize + draftSize + cacheSize
-
-        val msg = "Total App Storage: ${StorageHelper.formatBytes(total)}\n\n" +
-            "• Cut Videos (Drafts): ${StorageHelper.formatBytes(draftSize)}\n" +
-            "• Temp Downloads: ${StorageHelper.formatBytes(dlSize)}\n" +
-            "• App Cache: ${StorageHelper.formatBytes(cacheSize)}"
-
+        val total = StorageHelper.getTotalAppMediaBytes(this)
         AlertDialog.Builder(this)
             .setTitle("1-Tap Storage Khali Karein")
-            .setMessage(msg)
+            .setMessage("Total App Storage Used: ${StorageHelper.formatBytes(total)}")
             .setPositiveButton("Sab Khali Karein (${StorageHelper.formatBytes(total)})") { _, _ ->
                 val freed = StorageHelper.clearEverything(this)
-                currentDraftFile = null
-                selectedVideoUri = null
-                previewSection.visibility = View.GONE
-                btnSaveToGallery.visibility = View.GONE
-                btnShareVideo.visibility = View.GONE
-                tvResultInfo.visibility = View.GONE
+                currentDraftFile = null; selectedRawFile = null; selectedVideoUri = null
+                previewSection.visibility = View.GONE; btnSaveToGallery.visibility = View.GONE
+                btnShareVideo.visibility = View.GONE; tvResultInfo.visibility = View.GONE
                 tvVideoInfo.text = "Storage bilkul khali ho gaya!"
-                updateStorageUi()
-                toast("${StorageHelper.formatBytes(freed)} space khali ho gaya!")
+                updateStorageUi(); toast("${StorageHelper.formatBytes(freed)} space khali ho gaya!")
             }
-            .setNeutralButton("Sirf Cache + Temp") { _, _ ->
+            .setNeutralButton("Sirf Cache + Raw YT") { _, _ ->
                 val freed = StorageHelper.clearDownloads(this) + StorageHelper.clearCache(this)
-                updateStorageUi()
-                toast("${StorageHelper.formatBytes(freed)} space khali ho gaya!")
+                updateStorageUi(); toast("${StorageHelper.formatBytes(freed)} khali ho gaya!")
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+            .setNegativeButton("Cancel", null).show()
     }
 
     private fun updateStorageUi() {
-        val total = StorageHelper.getTotalAppMediaBytes(this)
-        tvStorageInfo.text = "App Storage Used: ${StorageHelper.formatBytes(total)} (Tap Clean Space to empty)"
+        tvStorageInfo.text = "App Storage Used: ${StorageHelper.formatBytes(StorageHelper.getTotalAppMediaBytes(this))} (Tap Clean Space to empty)"
     }
 
     private fun resetAllAdjustments() {
-        seekBrightness.progress = 100
-        seekContrast.progress = 100
-        seekSaturation.progress = 100
-        seekLightness.progress = 100
-        seekShadows.progress = 50
-        seekHighlights.progress = 50
-        seekWarmth.progress = 50
-        seekTint.progress = 50
-        seekHue.progress = 180
+        seekBrightness.progress = 100; seekContrast.progress = 100; seekSaturation.progress = 100
+        seekLightness.progress = 100; seekShadows.progress = 50; seekHighlights.progress = 50
+        seekWarmth.progress = 50; seekTint.progress = 50; seekHue.progress = 180
         updateActiveAdjustsSummary()
     }
 
     private fun applyPreset(p: AdjustPreset) {
-        isCompareBefore = false
-        updateCompareUi()
-        seekBrightness.progress = p.brightness
-        seekContrast.progress = p.contrast
-        seekSaturation.progress = p.saturation
-        seekLightness.progress = p.lightness
-        seekShadows.progress = p.shadows
-        seekHighlights.progress = p.highlights
-        seekWarmth.progress = p.warmth
-        seekTint.progress = p.tint
-        seekHue.progress = p.hue
-        updateActiveAdjustsSummary()
-        schedulePreviewRefresh(immediate = true)
+        isCompareBefore = false; updateCompareUi()
+        seekBrightness.progress = p.brightness; seekContrast.progress = p.contrast; seekSaturation.progress = p.saturation
+        seekLightness.progress = p.lightness; seekShadows.progress = p.shadows; seekHighlights.progress = p.highlights
+        seekWarmth.progress = p.warmth; seekTint.progress = p.tint; seekHue.progress = p.hue
+        updateActiveAdjustsSummary(); schedulePreviewRefresh(true)
     }
 
     private fun showSavePresetDialog() {
-        val input = EditText(this).apply {
-            hint = "Preset ka naam likhein (e.g. Chandu Look 1)"
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Apna Preset Save Karein")
-            .setView(input)
+        val input = EditText(this).apply { hint = "Preset ka naam likhein" }
+        AlertDialog.Builder(this).setTitle("Apna Preset Save Karein").setView(input)
             .setPositiveButton("Save") { _, _ ->
                 val name = input.text.toString().trim()
-                if (name.isEmpty()) {
-                    toast("Preset ka naam likhna zaroori hai")
-                    return@setPositiveButton
-                }
-                val newPreset = AdjustPreset(
-                    name = name,
-                    brightness = seekBrightness.progress,
-                    contrast = seekContrast.progress,
-                    saturation = seekSaturation.progress,
-                    lightness = seekLightness.progress,
-                    shadows = seekShadows.progress,
-                    highlights = seekHighlights.progress,
-                    warmth = seekWarmth.progress,
-                    tint = seekTint.progress,
-                    hue = seekHue.progress
-                )
-                presetManager.saveCustomPreset(newPreset)
+                if (name.isEmpty()) { toast("Naam likhna zaroori hai"); return@setPositiveButton }
+                presetManager.saveCustomPreset(AdjustPreset(
+                    name, seekBrightness.progress, seekContrast.progress, seekSaturation.progress,
+                    seekLightness.progress, seekShadows.progress, seekHighlights.progress,
+                    seekWarmth.progress, seekTint.progress, seekHue.progress
+                ))
                 loadPresetsSpinner()
                 val pos = presetsList.indexOfFirst { it.name.equals(name, ignoreCase = true) }
                 if (pos >= 0) spinnerPresets.setSelection(pos)
-                toast("Aapka preset '$name' save ho gaya!")
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+                toast("Preset '$name' saved!")
+            }.setNegativeButton("Cancel", null).show()
     }
 
     private fun updateActiveAdjustsSummary() {
@@ -1416,46 +760,24 @@ class MainActivity : AppCompatActivity() {
         if (seekTint.progress != 50) parts.add("Tint ${seekTint.progress - 50}")
         if (seekHue.progress != 180) parts.add("Hue ${seekHue.progress - 180}°")
         if (seekVideoVol.progress != 100) parts.add("Sound ${seekVideoVol.progress}%")
-
-        tvActiveAdjusts.text = if (parts.isEmpty()) {
-            "Live Adjustments: None (Original)"
-        } else {
-            "Live Adjust: " + parts.joinToString(" • ")
-        }
+        tvActiveAdjusts.text = if (parts.isEmpty()) "Live Adjustments: None (Original)" else "Live Adjust: " + parts.joinToString(" • ")
     }
 
-    private fun hasPendingEdits(): Boolean {
-        return seekBrightness.progress != 100 ||
-            seekContrast.progress != 100 ||
-            seekSaturation.progress != 100 ||
-            seekLightness.progress != 100 ||
-            seekShadows.progress != 50 ||
-            seekHighlights.progress != 50 ||
-            seekHue.progress != 180 ||
-            seekWarmth.progress != 50 ||
-            seekTint.progress != 50 ||
-            etOverlayText.text.toString().trim().isNotEmpty() ||
-            overlayImgUri != null ||
-            musicUri != null ||
-            seekVideoVol.progress != 100
-    }
+    private fun hasPendingEdits() = seekBrightness.progress != 100 || seekContrast.progress != 100 ||
+        seekSaturation.progress != 100 || seekLightness.progress != 100 || seekShadows.progress != 50 ||
+        seekHighlights.progress != 50 || seekHue.progress != 180 || seekWarmth.progress != 50 ||
+        seekTint.progress != 50 || etOverlayText.text.toString().trim().isNotEmpty() ||
+        overlayImgUri != null || musicUri != null || seekVideoVol.progress != 100
 
     private fun onOverlayImagePicked(uri: Uri) {
-        overlayImgUri = uri
-        tvOverlayImgName.text = "Image: " + getDisplayName(uri)
-        isCompareBefore = false
-        updateCompareUi()
-        schedulePreviewRefresh(immediate = true)
+        overlayImgUri = uri; tvOverlayImgName.text = "Image: " + getDisplayName(uri)
+        isCompareBefore = false; updateCompareUi(); schedulePreviewRefresh(true)
     }
 
     private fun adjustPlayerPreviewHeight() {
-        val dpHeight = if (videoHeight > videoWidth) 320 else 210
-        val px = (dpHeight * resources.displayMetrics.density).roundToInt()
-        val lp = playerView.layoutParams
-        if (lp.height != px) {
-            lp.height = px
-            playerView.layoutParams = lp
-        }
+        val dp = if (videoHeight > videoWidth) 320 else 210
+        val px = (dp * resources.displayMetrics.density).roundToInt()
+        if (playerView.layoutParams.height != px) { playerView.layoutParams.height = px; playerView.requestLayout() }
     }
 
     private fun onVideoPicked(uri: Uri) {
@@ -1464,45 +786,26 @@ class MainActivity : AppCompatActivity() {
         try {
             ret.setDataSource(this, uri)
             videoDurationMs = ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-            val rawW = ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 1080
-            val rawH = ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 1920
+            val w = ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 1080
+            val h = ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 1920
             val rot = ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
-            if (rot == 90 || rot == 270) {
-                videoWidth = rawH
-                videoHeight = rawW
-            } else {
-                videoWidth = rawW
-                videoHeight = rawH
-            }
-            val origBr = ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull() ?: 0
-            videoBitrate = if (origBr > 0) origBr.coerceIn(5_000_000, 28_000_000) else {
-                if (videoWidth * videoHeight >= 1920 * 1080) 14_000_000 else 8_000_000
-            }
-        } catch (e: Exception) {
-            toast("Could not read video: ${e.message}")
-            return
-        } finally {
-            try { ret.release() } catch (_: Exception) {}
-        }
+            if (rot == 90 || rot == 270) { videoWidth = h; videoHeight = w } else { videoWidth = w; videoHeight = h }
+            val br = ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull() ?: 0
+            videoBitrate = if (br > 0) br.coerceIn(4_000_000, 22_000_000) else if (videoWidth * videoHeight >= 1920 * 1080) 10_000_000 else 6_000_000
+        } catch (e: Exception) { toast("Video error: ${e.message}"); return } finally { try { ret.release() } catch (_: Exception) {} }
 
         if (!isBaseAlreadyCut && videoDurationMs <= EXACT_CUT_MS) {
             tvVideoInfo.text = "Too short (${formatMs(videoDurationMs)}). Must be > 5.000s!"
-            previewSection.visibility = View.GONE
-            return
+            previewSection.visibility = View.GONE; return
         }
-
-        tvVideoInfo.text = if (isBaseAlreadyCut) {
-            "5s Already Cut (${videoWidth}x${videoHeight}) • Ready Duration: ${formatMs(videoDurationMs)}"
-        } else {
-            val newDur = videoDurationMs - EXACT_CUT_MS
-            "Original: ${formatMs(videoDurationMs)} (${videoWidth}x${videoHeight}) -> 5s Cut Output: ${formatMs(newDur)}"
-        }
+        tvVideoInfo.text = if (isBaseAlreadyCut) "5s Already Cut (${videoWidth}x${videoHeight}) • ${formatMs(videoDurationMs)}"
+        else "Original: ${formatMs(videoDurationMs)} -> 5s Auto-Cut Output: ${formatMs(videoDurationMs - EXACT_CUT_MS)}"
 
         adjustPlayerPreviewHeight()
-        isCompareBefore = false
-        updateCompareUi()
+        isCompareBefore = false; updateCompareUi()
         previewSection.visibility = View.VISIBLE
-        refreshPreview(forceSeek = true)
+        btnSaveToGallery.visibility = View.VISIBLE
+        refreshPreview(true)
     }
 
     private fun updateCompareUi() {
@@ -1510,8 +813,7 @@ class MainActivity : AppCompatActivity() {
             tvCompareBadge.text = "SHOWING: ORIGINAL (Before)"
             tvCompareBadge.setTextColor(Color.parseColor("#F59E0B"))
             btnCompare.text = "Show Edited (After)"
-            applyPreviewVolume()
-            musicPreviewPlayer?.pause()
+            applyPreviewVolume(); musicPreviewPlayer?.pause()
         } else {
             tvCompareBadge.text = "SHOWING: EDITED (Live Adjust)"
             tvCompareBadge.setTextColor(Color.parseColor("#22D3EE"))
@@ -1522,12 +824,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun schedulePreviewRefresh(immediate: Boolean) {
-        if (selectedVideoUri == null) return
-        if (!isBaseAlreadyCut && videoDurationMs <= EXACT_CUT_MS) return
+        if (selectedVideoUri == null || (!isBaseAlreadyCut && videoDurationMs <= EXACT_CUT_MS)) return
         previewRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
-        val r = Runnable { refreshPreview(forceSeek = false) }
+        val r = Runnable { refreshPreview(false) }
         previewRefreshRunnable = r
-        mainHandler.postDelayed(r, if (immediate) 80L else 200L)
+        mainHandler.postDelayed(r, if (immediate) 70L else 180L)
     }
 
     private fun refreshPreview(forceSeek: Boolean) {
@@ -1535,138 +836,86 @@ class MainActivity : AppCompatActivity() {
         val p = exoPlayer ?: return
         val pos = if (forceSeek) 0L else max(0L, p.currentPosition)
         val shouldPlay = if (forceSeek) true else p.isPlaying
-
-        p.stop()
-        p.clearMediaItems()
+        p.stop(); p.clearMediaItems()
         p.setVideoEffects(if (isCompareBefore) emptyList() else buildVideoEffects())
-        val item = if (isBaseAlreadyCut) MediaItem.fromUri(uri) else buildClippedMediaItem(uri)
-        p.setMediaItem(item)
-        p.seekTo(pos)
-        p.prepare()
-        applyPreviewVolume()
-        p.playWhenReady = shouldPlay
+        p.setMediaItem(if (isBaseAlreadyCut) MediaItem.fromUri(uri) else buildClippedMediaItem(uri))
+        p.seekTo(pos); p.prepare(); applyPreviewVolume(); p.playWhenReady = shouldPlay
     }
 
-    private fun buildClippedMediaItem(uri: Uri): MediaItem {
-        return MediaItem.Builder()
-            .setUri(uri)
-            .setClippingConfiguration(
-                MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs(EXACT_CUT_MS)
-                    .build()
-            )
-            .build()
-    }
+    private fun buildClippedMediaItem(uri: Uri) = MediaItem.Builder().setUri(uri)
+        .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setStartPositionMs(EXACT_CUT_MS).build()).build()
 
     private fun prepareMusicPreview(uri: Uri) {
         releaseMusicPreview()
         try {
-            val mp = MediaPlayer()
-            mp.setDataSource(this, uri)
-            mp.isLooping = true
-            val v = (seekMusicVol.progress / 100f).coerceAtMost(1f)
-            mp.setVolume(v, v)
-            mp.prepare()
+            val mp = MediaPlayer().apply { setDataSource(this@MainActivity, uri); isLooping = true; prepare() }
+            val v = (seekMusicVol.progress / 100f).coerceAtMost(1f); mp.setVolume(v, v)
             musicPreviewPlayer = mp
             if (exoPlayer?.isPlaying == true && !isCompareBefore) mp.start()
-        } catch (_: Exception) {
-            releaseMusicPreview()
-        }
+        } catch (_: Exception) { releaseMusicPreview() }
     }
 
     private fun syncMusicPlayback(playing: Boolean) {
         val mp = musicPreviewPlayer ?: return
         try {
             if (playing && !isCompareBefore) {
-                val v = (seekMusicVol.progress / 100f).coerceAtMost(1f)
-                mp.setVolume(v, v)
+                val v = (seekMusicVol.progress / 100f).coerceAtMost(1f); mp.setVolume(v, v)
                 if (!mp.isPlaying) mp.start()
-            } else {
-                if (mp.isPlaying) mp.pause()
-            }
+            } else if (mp.isPlaying) mp.pause()
         } catch (_: Exception) {}
     }
 
     private fun releaseMusicPreview() {
-        try {
-            musicPreviewPlayer?.stop()
-            musicPreviewPlayer?.release()
-        } catch (_: Exception) {}
+        try { musicPreviewPlayer?.stop(); musicPreviewPlayer?.release() } catch (_: Exception) {}
         musicPreviewPlayer = null
     }
 
     private fun buildVideoEffects(): List<Effect> {
-        val videoEffects = mutableListOf<Effect>()
-
+        val list = mutableListOf<Effect>()
         val shadows = (seekShadows.progress - 50) / 100f
         val highlights = (seekHighlights.progress - 50) / 100f
-
         val br = ((seekBrightness.progress - 100) / 150f) + (shadows * 0.25f)
-        if (abs(br) > 0.005f) videoEffects.add(Brightness(br.coerceIn(-0.8f, 0.8f)))
-
+        if (abs(br) > 0.005f) list.add(Brightness(br.coerceIn(-0.8f, 0.8f)))
         val ct = ((seekContrast.progress - 100) / 120f) - (shadows * 0.15f) + (highlights * 0.18f)
-        if (abs(ct) > 0.005f) videoEffects.add(Contrast(ct.coerceIn(-0.8f, 0.8f)))
-
+        if (abs(ct) > 0.005f) list.add(Contrast(ct.coerceIn(-0.8f, 0.8f)))
         val sat = (seekSaturation.progress - 100).toFloat()
         val light = ((seekLightness.progress - 100) * 0.6f) + (highlights * 28f) + (shadows * 12f)
         val hue = (seekHue.progress - 180).toFloat()
         if (abs(sat) > 0.1f || abs(light) > 0.1f || abs(hue) > 0.1f) {
-            videoEffects.add(
-                HslAdjustment.Builder()
-                    .adjustHue(hue)
-                    .adjustSaturation(sat)
-                    .adjustLightness(light.coerceIn(-100f, 100f))
-                    .build()
-            )
+            list.add(HslAdjustment.Builder().adjustHue(hue).adjustSaturation(sat).adjustLightness(light.coerceIn(-100f, 100f)).build())
         }
-
         val warmth = (seekWarmth.progress - 50) / 140f
         val tint = (seekTint.progress - 50) / 140f
         if (abs(warmth) > 0.005f || abs(tint) > 0.005f) {
-            videoEffects.add(
-                RgbAdjustment.Builder()
-                    .setRedScale((1f + warmth + tint * 0.35f).coerceIn(0.4f, 1.6f))
-                    .setGreenScale((1f - tint * 0.65f).coerceIn(0.4f, 1.6f))
-                    .setBlueScale((1f - warmth + tint * 0.35f).coerceIn(0.4f, 1.6f))
-                    .build()
-            )
+            list.add(RgbAdjustment.Builder()
+                .setRedScale((1f + warmth + tint * 0.35f).coerceIn(0.4f, 1.6f))
+                .setGreenScale((1f - tint * 0.65f).coerceIn(0.4f, 1.6f))
+                .setBlueScale((1f - warmth + tint * 0.35f).coerceIn(0.4f, 1.6f)).build())
         }
-
-        val overlayBmp = buildOverlayBitmap()
-        if (overlayBmp != null) {
-            videoEffects.add(OverlayEffect(ImmutableList.of(BitmapOverlay.createStaticBitmapOverlay(overlayBmp))))
-        }
-        return videoEffects
+        buildOverlayBitmap()?.let { list.add(OverlayEffect(ImmutableList.of(BitmapOverlay.createStaticBitmapOverlay(it)))) }
+        return list
     }
 
     private fun buildOverlayBitmap(): Bitmap? {
         val text = etOverlayText.text.toString().trim()
-        val hasImg = overlayImgUri != null
-        if (text.isEmpty() && !hasImg) return null
-
-        val maxSide = 1280f
-        val scaleFactor = min(1f, maxSide / max(videoWidth, videoHeight).toFloat())
-        val cw = max(320, (videoWidth * scaleFactor).roundToInt())
-        val ch = max(320, (videoHeight * scaleFactor).roundToInt())
-
+        if (text.isEmpty() && overlayImgUri == null) return null
+        val scale = min(1f, 1280f / max(videoWidth, videoHeight).toFloat())
+        val cw = max(320, (videoWidth * scale).roundToInt())
+        val ch = max(320, (videoHeight * scale).roundToInt())
         val outBmp = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(outBmp)
         val alphaInt = (((seekOverlayAlpha.progress + 10) / 100f) * 255f).roundToInt().coerceIn(25, 255)
         val posIdx = spinnerOverlayPos.selectedItemPosition
         val margin = cw * 0.04f
 
-        if (hasImg && overlayImgUri != null) {
+        overlayImgUri?.let { uri ->
             try {
-                contentResolver.openInputStream(overlayImgUri!!)?.use { stream ->
-                    val src = BitmapFactory.decodeStream(stream)
-                    if (src != null) {
-                        val targetW = cw * ((seekOverlayScale.progress + 10) / 100f)
-                        val targetH = targetW * (src.height.toFloat() / max(1, src.width).toFloat())
-                        val (lx, ty) = computeCoords(posIdx, cw.toFloat(), ch.toFloat(), targetW, targetH, margin)
-                        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                            alpha = alphaInt
-                        }
-                        canvas.drawBitmap(src, null, RectF(lx, ty, lx + targetW, ty + targetH), paint)
+                contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream)?.let { src ->
+                        val tw = cw * ((seekOverlayScale.progress + 10) / 100f)
+                        val th = tw * (src.height.toFloat() / max(1, src.width).toFloat())
+                        val (lx, ty) = computeCoords(posIdx, cw.toFloat(), ch.toFloat(), tw, th, margin)
+                        canvas.drawBitmap(src, null, RectF(lx, ty, lx + tw, ty + th), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = alphaInt })
                         src.recycle()
                     }
                 }
@@ -1674,220 +923,134 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (text.isNotEmpty()) {
-            val textSizePx = (seekTextSize.progress + 16) * (cw / 720f)
-            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = textColorValues[spinnerTextColor.selectedItemPosition]
-                textSize = textSizePx
-                typeface = Typeface.DEFAULT_BOLD
-                alpha = alphaInt
-                setShadowLayer(4f, 2f, 2f, Color.argb(180, 0, 0, 0))
+            val ts = (seekTextSize.progress + 16) * (cw / 720f)
+            val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = textColorValues[spinnerTextColor.selectedItemPosition]; textSize = ts; typeface = Typeface.DEFAULT_BOLD
+                alpha = alphaInt; setShadowLayer(4f, 2f, 2f, Color.argb(180, 0, 0, 0))
             }
             val lines = text.split("\n")
-            val lineH = textPaint.fontSpacing
-            var maxLineW = 0f
-            for (ln in lines) maxLineW = max(maxLineW, textPaint.measureText(ln))
-            val padX = textSizePx * 0.45f
-            val padY = textSizePx * 0.3f
-            val boxW = maxLineW + padX * 2f
-            val boxH = lineH * lines.size + padY * 2f
-
-            val (bx, by) = computeCoords(posIdx, cw.toFloat(), ch.toFloat(), boxW, boxH, margin)
+            var maxW = 0f; lines.forEach { maxW = max(maxW, tp.measureText(it)) }
+            val padX = ts * 0.45f; val padY = ts * 0.3f
+            val bw = maxW + padX * 2f; val bh = tp.fontSpacing * lines.size + padY * 2f
+            val (bx, by) = computeCoords(posIdx, cw.toFloat(), ch.toFloat(), bw, bh, margin)
             if (switchTextBg.isChecked) {
-                val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.BLACK
-                    alpha = (alphaInt * 0.65f).roundToInt()
-                }
-                canvas.drawRoundRect(RectF(bx, by, bx + boxW, by + boxH), 14f, 14f, bgPaint)
+                canvas.drawRoundRect(RectF(bx, by, bx + bw, by + bh), 14f, 14f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.BLACK; alpha = (alphaInt * 0.65f).roundToInt()
+                })
             }
-            var curY = by + padY - textPaint.ascent()
-            for (ln in lines) {
-                canvas.drawText(ln, bx + padX, curY, textPaint)
-                curY += lineH
-            }
+            var curY = by + padY - tp.ascent()
+            lines.forEach { canvas.drawText(it, bx + padX, curY, tp); curY += tp.fontSpacing }
         }
         return outBmp
     }
 
     private fun computeCoords(posIdx: Int, cw: Float, ch: Float, w: Float, h: Float, margin: Float): Pair<Float, Float> {
-        val x = when (posIdx) {
-            3, 5 -> margin
-            4, 6 -> cw - w - margin
-            else -> (cw - w) / 2f
-        }
-        val y = when (posIdx) {
-            1, 3, 4 -> margin
-            2 -> (ch - h) / 2f
-            else -> ch - h - margin
-        }
+        val x = when (posIdx) { 3, 5 -> margin; 4, 6 -> cw - w - margin; else -> (cw - w) / 2f }
+        val y = when (posIdx) { 1, 3, 4 -> margin; 2 -> (ch - h) / 2f; else -> ch - h - margin }
         return Pair(x.coerceIn(0f, max(0f, cw - w)), y.coerceIn(0f, max(0f, ch - h)))
     }
 
     private fun startExportToPrivateStorage() {
         val uri = selectedVideoUri ?: return
-        exoPlayer?.pause()
-        syncMusicPlayback(false)
-
+        exoPlayer?.pause(); syncMusicPlayback(false)
         setExportUi(true)
-        tvProgress.text = "Applying Adjustments & Sound Boost (${seekVideoVol.progress}%)..."
+        tvProgress.text = "Fast Cutting 5s & Saving..."
         progressBar.progress = 2
 
-        val videoEffects = buildVideoEffects()
         val vidVol = seekVideoVol.progress / 100f
-        val videoAudioProcs = if (abs(vidVol - 1.0f) > 0.01f) {
-            listOf<AudioProcessor>(VolumeAudioProcessor(vidVol))
-        } else {
-            emptyList()
-        }
+        val audioProcs = if (abs(vidVol - 1.0f) > 0.01f) listOf<AudioProcessor>(VolumeAudioProcessor(vidVol)) else emptyList()
+        val editedVideo = EditedMediaItem.Builder(if (isBaseAlreadyCut) MediaItem.fromUri(uri) else buildClippedMediaItem(uri))
+            .setEffects(Effects(audioProcs, buildVideoEffects())).build()
 
-        val mediaItem = if (isBaseAlreadyCut) MediaItem.fromUri(uri) else buildClippedMediaItem(uri)
-        val editedVideo = EditedMediaItem.Builder(mediaItem)
-            .setEffects(Effects(videoAudioProcs, videoEffects))
-            .build()
-
-        val draftFile = File(StorageHelper.getDraftsDir(this), "edited_${System.currentTimeMillis()}.mp4")
-
-        val encoderFactory = DefaultEncoderFactory.Builder(this)
-            .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(videoBitrate).build())
-            .build()
+        val draftFile = File(StorageHelper.getDraftsDir(this), "cut_${System.currentTimeMillis()}.mp4")
+        val encoderFactory = DefaultEncoderFactory.Builder(this).setEnableFallback(true)
+            .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(videoBitrate).build()).build()
 
         val transformer = Transformer.Builder(this)
+            .setVideoMimeType(MimeTypes.VIDEO_H264)
+            .setAudioMimeType(MimeTypes.AUDIO_AAC)
             .setEncoderFactory(encoderFactory)
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                     stopProgressPolling()
-                    if (isBaseAlreadyCut && currentDraftFile != null && currentDraftFile != draftFile) {
-                        currentDraftFile?.delete()
-                    }
-                    currentDraftFile = draftFile
-                    isBaseAlreadyCut = true
+                    selectedRawFile?.delete(); selectedRawFile = null
+                    if (isBaseAlreadyCut && currentDraftFile != null && currentDraftFile != draftFile) currentDraftFile?.delete()
+                    currentDraftFile = draftFile; isBaseAlreadyCut = true
                     onEditedDraftReady(draftFile)
                 }
-
                 override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
-                    stopProgressPolling()
-                    draftFile.delete()
-                    setExportUi(false)
+                    stopProgressPolling(); draftFile.delete(); setExportUi(false)
                     toast("Export Error: ${exportException.message}")
                 }
-            })
-            .build()
-
+            }).build()
         activeTransformer = transformer
 
         val mUri = musicUri
         if (mUri != null) {
-            val trimmedDur = if (isBaseAlreadyCut) max(1000L, videoDurationMs) else max(1000L, videoDurationMs - EXACT_CUT_MS)
-            val musicDur = getDurationMs(mUri)
-            val musVol = seekMusicVol.progress / 100f
-            val musicItems = mutableListOf<EditedMediaItem>()
-            if (musicDur > 0L) {
-                var covered = 0L
-                while (covered < trimmedDur) {
-                    val rem = trimmedDur - covered
-                    val itemBuilder = MediaItem.Builder().setUri(mUri)
-                    if (rem < musicDur) {
-                        itemBuilder.setClippingConfiguration(
-                            MediaItem.ClippingConfiguration.Builder().setEndPositionMs(rem).build()
-                        )
-                    }
-                    val eMusic = EditedMediaItem.Builder(itemBuilder.build())
-                        .setEffects(Effects(listOf(VolumeAudioProcessor(musVol)), emptyList()))
-                        .build()
-                    musicItems.add(eMusic)
-                    covered += min(musicDur, rem)
+            val dur = if (isBaseAlreadyCut) max(1000L, videoDurationMs) else max(1000L, videoDurationMs - EXACT_CUT_MS)
+            val mDur = getDurationMs(mUri); val musVol = seekMusicVol.progress / 100f
+            val items = mutableListOf<EditedMediaItem>()
+            if (mDur > 0L) {
+                var cov = 0L
+                while (cov < dur) {
+                    val rem = dur - cov
+                    val ib = MediaItem.Builder().setUri(mUri)
+                    if (rem < mDur) ib.setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setEndPositionMs(rem).build())
+                    items.add(EditedMediaItem.Builder(ib.build()).setEffects(Effects(listOf(VolumeAudioProcessor(musVol)), emptyList())).build())
+                    cov += min(mDur, rem)
                 }
             }
-            if (musicItems.isNotEmpty()) {
-                val composition = Composition.Builder(
-                    listOf(EditedMediaItemSequence(editedVideo), EditedMediaItemSequence(musicItems))
-                ).build()
-                transformer.start(composition, draftFile.absolutePath)
-            } else {
-                transformer.start(editedVideo, draftFile.absolutePath)
-            }
-        } else {
-            transformer.start(editedVideo, draftFile.absolutePath)
-        }
+            if (items.isNotEmpty()) transformer.start(Composition.Builder(listOf(EditedMediaItemSequence(editedVideo), EditedMediaItemSequence(items))).build(), draftFile.absolutePath)
+            else transformer.start(editedVideo, draftFile.absolutePath)
+        } else transformer.start(editedVideo, draftFile.absolutePath)
 
         startProgressPolling(transformer)
     }
 
     private fun onEditedDraftReady(draftFile: File) {
-        updateStorageUi()
-        setExportUi(false)
-        progressBar.visibility = View.VISIBLE
-        progressBar.progress = 100
-        tvProgress.visibility = View.VISIBLE
-        tvResultInfo.visibility = View.VISIBLE
-        btnSaveToGallery.visibility = View.VISIBLE
-        btnShareVideo.visibility = View.VISIBLE
-
-        resetAllAdjustments()
-        onVideoPicked(Uri.fromFile(draftFile))
-
-        if (saveToGalleryAfterExport) {
-            saveToGalleryAfterExport = false
-            saveFileToGallery(draftFile)
-        } else {
-            tvProgress.text = "Edits App ke andar Save ho gaye! (Gallery mein ABHI SAVE NAHI hua)"
-            tvResultInfo.text = "Final Size: ${StorageHelper.formatBytes(draftFile.length())} | Save karne ke liye neeche button dabayein"
+        updateStorageUi(); setExportUi(false)
+        progressBar.visibility = View.VISIBLE; progressBar.progress = 100
+        tvProgress.visibility = View.VISIBLE; tvResultInfo.visibility = View.VISIBLE
+        btnSaveToGallery.visibility = View.VISIBLE; btnShareVideo.visibility = View.VISIBLE
+        resetAllAdjustments(); onVideoPicked(Uri.fromFile(draftFile))
+        if (saveToGalleryAfterExport) { saveToGalleryAfterExport = false; saveFileToGallery(draftFile) }
+        else {
+            tvProgress.text = "App ke andar Save ho gaya! (Gallery mein ABHI SAVE NAHI hua)"
+            tvResultInfo.text = "Final Size: ${StorageHelper.formatBytes(draftFile.length())}"
             toast("App mein save ho gaya! Gallery ke liye 'SAVE TO GALLERY' dabayein.")
         }
     }
 
     private fun saveFileToGallery(file: File) {
-        if (!file.exists()) {
-            toast("Video file nahi mili")
-            return
-        }
+        if (!file.exists()) { toast("Video file nahi mili"); return }
         val outName = "VideoCutter_Chandu_${System.currentTimeMillis()}.mp4"
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val cv = ContentValues().apply {
-                    put(MediaStore.Video.Media.DISPLAY_NAME, outName)
-                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                    put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/VideoCutter")
-                    put(MediaStore.Video.Media.IS_PENDING, 1)
+                    put(MediaStore.Video.Media.DISPLAY_NAME, outName); put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                    put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/VideoCutter"); put(MediaStore.Video.Media.IS_PENDING, 1)
                 }
-                val uri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cv)
-                if (uri != null) {
-                    contentResolver.openOutputStream(uri)?.use { out ->
-                        FileInputStream(file).use { inp -> inp.copyTo(out) }
-                    }
-                    cv.clear()
-                    cv.put(MediaStore.Video.Media.IS_PENDING, 0)
-                    contentResolver.update(uri, cv, null, null)
+                contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cv)?.let { uri ->
+                    contentResolver.openOutputStream(uri)?.use { out -> FileInputStream(file).use { it.copyTo(out) } }
+                    cv.clear(); cv.put(MediaStore.Video.Media.IS_PENDING, 0); contentResolver.update(uri, cv, null, null)
                 }
             } else {
                 @Suppress("DEPRECATION")
-                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "VideoCutter")
-                if (!dir.exists()) dir.mkdirs()
+                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "VideoCutter").apply { if (!exists()) mkdirs() }
                 val dest = File(dir, outName)
-                FileInputStream(file).use { inp ->
-                    FileOutputStream(dest).use { out -> inp.copyTo(out) }
-                }
+                FileInputStream(file).use { inp -> FileOutputStream(dest).use { inp.copyTo(it) } }
                 MediaScannerConnection.scanFile(this, arrayOf(dest.absolutePath), arrayOf("video/mp4"), null)
             }
-
             tvProgress.text = "Saved to Gallery -> Movies/VideoCutter!"
-            AlertDialog.Builder(this)
-                .setTitle("Gallery Mein Save Ho Gaya!")
-                .setMessage("Video Movies/VideoCutter mein save ho chuka hai.\n\nKya aap app ka internal storage abhi khali karna chahte hain?")
+            AlertDialog.Builder(this).setTitle("Gallery Mein Save Ho Gaya!")
+                .setMessage("Video Movies/VideoCutter mein save ho chuka hai.\n\nKya app ka internal storage abhi khali karein?")
                 .setPositiveButton("Haan, Space Khali Karein") { _, _ ->
                     val freed = StorageHelper.clearEverything(this)
-                    currentDraftFile = null
-                    selectedVideoUri = null
-                    previewSection.visibility = View.GONE
-                    btnSaveToGallery.visibility = View.GONE
-                    btnShareVideo.visibility = View.GONE
-                    updateStorageUi()
-                    toast("${StorageHelper.formatBytes(freed)} khali ho gaya!")
-                }
-                .setNegativeButton("Nahi, App Mein Rakhein", null)
-                .show()
-        } catch (e: Exception) {
-            toast("Gallery save failed: ${e.message}")
-        }
+                    currentDraftFile = null; selectedRawFile = null; selectedVideoUri = null
+                    previewSection.visibility = View.GONE; btnSaveToGallery.visibility = View.GONE; btnShareVideo.visibility = View.GONE
+                    updateStorageUi(); toast("${StorageHelper.formatBytes(freed)} khali ho gaya!")
+                }.setNegativeButton("Nahi, App Mein Rakhein", null).show()
+        } catch (e: Exception) { toast("Gallery save failed: ${e.message}") }
     }
 
     private fun startProgressPolling(transformer: Transformer) {
@@ -1895,37 +1058,22 @@ class MainActivity : AppCompatActivity() {
         val r = object : Runnable {
             override fun run() {
                 if (activeTransformer !== transformer) return
-                val state = transformer.getProgress(holder)
-                if (state == Transformer.PROGRESS_STATE_AVAILABLE) {
+                if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) {
                     val pct = holder.progress.coerceIn(0, 99)
-                    progressBar.progress = pct
-                    tvProgress.text = "Applying Edits... $pct%"
+                    progressBar.progress = pct; tvProgress.text = "Fast Cutting & Saving... $pct%"
                 }
-                mainHandler.postDelayed(this, 250)
+                mainHandler.postDelayed(this, 200)
             }
         }
-        progressRunnable = r
-        mainHandler.postDelayed(r, 250)
+        progressRunnable = r; mainHandler.postDelayed(r, 200)
     }
 
-    private fun stopProgressPolling() {
-        progressRunnable?.let { mainHandler.removeCallbacks(it) }
-        progressRunnable = null
-        activeTransformer = null
-    }
-
-    private fun cancelExport() {
-        stopProgressPolling()
-        try { activeTransformer?.cancel() } catch (_: Exception) {}
-        setExportUi(false)
-        toast("Cancelled")
-    }
+    private fun stopProgressPolling() { progressRunnable?.let { mainHandler.removeCallbacks(it) }; progressRunnable = null; activeTransformer = null }
+    private fun cancelExport() { stopProgressPolling(); try { activeTransformer?.cancel() } catch (_: Exception) {}; setExportUi(false); toast("Cancelled") }
 
     private fun setExportUi(running: Boolean) {
-        btnExport.isEnabled = !running
-        btnPickVideo.isEnabled = !running
-        btnDownloadYt.isEnabled = !running
-        btnSaveToGallery.isEnabled = !running
+        btnExport.isEnabled = !running; btnPickVideo.isEnabled = !running
+        btnDownloadYt.isEnabled = !running; btnSaveToGallery.isEnabled = !running
         btnCancelExport.visibility = if (running) View.VISIBLE else View.GONE
         progressBar.visibility = if (running) View.VISIBLE else View.GONE
         tvProgress.visibility = if (running) View.VISIBLE else View.GONE
@@ -1933,14 +1081,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun getDurationMs(uri: Uri): Long {
         val ret = MediaMetadataRetriever()
-        return try {
-            ret.setDataSource(this, uri)
-            ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-        } catch (_: Exception) {
-            0L
-        } finally {
-            try { ret.release() } catch (_: Exception) {}
-        }
+        return try { ret.setDataSource(this, uri); ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L }
+        catch (_: Exception) { 0L } finally { try { ret.release() } catch (_: Exception) {} }
     }
 
     private fun getDisplayName(uri: Uri): String {
@@ -1951,54 +1093,26 @@ class MainActivity : AppCompatActivity() {
         return uri.lastPathSegment ?: "file"
     }
 
-    private fun formatMs(ms: Long): String {
-        val totalSec = ms / 1000L
-        val mins = totalSec / 60L
-        val secs = totalSec % 60L
-        val remMs = ms % 1000L
-        return String.format(Locale.US, "%02d:%02d.%03d", mins, secs, remMs)
-    }
-
-    private fun toast(msg: String) {
-        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
-    }
-
-    override fun onPause() {
-        super.onPause()
-        exoPlayer?.pause()
-        syncMusicPlayback(false)
-    }
+    private fun formatMs(ms: Long) = String.format(Locale.US, "%02d:%02d.%03d", (ms / 1000L) / 60L, (ms / 1000L) % 60L, ms % 1000L)
+    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+    override fun onPause() { super.onPause(); exoPlayer?.pause(); syncMusicPlayback(false) }
 
     override fun onDestroy() {
-        super.onDestroy()
-        stopProgressPolling()
-        previewRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
-        try { activeTransformer?.cancel() } catch (_: Exception) {}
-        try { loudnessEnhancer?.release() } catch (_: Exception) {}
-        exoPlayer?.release()
-        exoPlayer = null
-        releaseMusicPreview()
-        bgExecutor.shutdownNow()
+        super.onDestroy(); stopProgressPolling(); previewRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
+        try { activeTransformer?.cancel() } catch (_: Exception) {}; try { loudnessEnhancer?.release() } catch (_: Exception) {}
+        exoPlayer?.release(); exoPlayer = null; releaseMusicPreview(); bgExecutor.shutdownNow()
     }
 
     private class VolumeAudioProcessor(private val volume: Float) : BaseAudioProcessor() {
         override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-            if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
-                throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
-            }
+            if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
             return inputAudioFormat
         }
-
         override fun queueInput(inputBuffer: ByteBuffer) {
-            val remaining = inputBuffer.remaining()
-            if (remaining == 0) return
-            val out = replaceOutputBuffer(remaining)
+            if (inputBuffer.remaining() == 0) return
+            val out = replaceOutputBuffer(inputBuffer.remaining())
             while (inputBuffer.remaining() >= 2) {
-                val sample = inputBuffer.getShort()
-                val scaled = (sample * volume).roundToInt()
-                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-                    .toShort()
-                out.putShort(scaled)
+                out.putShort((inputBuffer.getShort() * volume).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort())
             }
             out.flip()
         }
