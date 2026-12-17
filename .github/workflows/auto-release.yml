@@ -21,19 +21,17 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+      - name: Keep Same Signing Key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: chandu-debug-keystore-v1
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Build APK
-        run: ./gradlew assembleDebug
-
-      - name: Read versionCode and versionName
-        id: ver
-        run: |
-          VCODE=$(grep "versionCode =" app/build.gradle.kts | awk '{print $3}')
-          VNAME=$(grep "versionName =" app/build.gradle.kts | awk -F'"' '{print $2}')
-          echo "vcode=$VCODE" >> $GITHUB_OUTPUT
-          echo "vname=$VNAME" >> $GITHUB_OUTPUT
+        run: gradle assembleDebug --no-daemon
 
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk app-release.apk
@@ -41,21 +39,21 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.ver.outputs.vname }}.${{ steps.ver.outputs.vcode }}
+          tag_name: v1.${{ github.run_number }}
           files: app-release.apk
 
       - name: Update version.json
         run: |
           cat <<EOF > version.json
           {
-            "versionCode": ${{ steps.ver.outputs.vcode }},
-            "versionName": "${{ steps.ver.outputs.vname }}",
-            "apkUrl": "https://github.com/${{ github.repository }}/releases/download/v${{ steps.ver.outputs.vname }}.${{ steps.ver.outputs.vcode }}/app-release.apk",
-            "changelog": "New update v${{ steps.ver.outputs.vname }} ready!"
+            "versionCode": ${{ github.run_number }},
+            "versionName": "1.${{ github.run_number }}",
+            "apkUrl": "https://github.com/${{ github.repository }}/releases/download/v1.${{ github.run_number }}/app-release.apk",
+            "changelog": "New Auto-Update v1.${{ github.run_number }} ready!"
           }
           EOF
           git config user.name "github-actions"
           git config user.email "github-actions@github.com"
           git add version.json
-          git commit -m "Update version.json to ${{ steps.ver.outputs.vcode }}" || true
+          git commit -m "Auto update version.json to ${{ github.run_number }}" || true
           git push
