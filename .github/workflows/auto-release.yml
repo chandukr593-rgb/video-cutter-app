@@ -24,8 +24,15 @@ jobs:
       - name: Keep Same Signing Key
         uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: chandu-debug-keystore-v1
+          path: chandu_debug.jks
+          key: chandu-jks-v2
+
+      - name: Ensure Signing Key Exists
+        run: |
+          if [ ! -f chandu_debug.jks ]; then
+            keytool -genkeypair -v -keystore chandu_debug.jks -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Chandu,O=VideoCutter,C=IN"
+          fi
+          ls -lh chandu_debug.jks
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
