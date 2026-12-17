@@ -7,12 +7,14 @@ android {
     namespace = "com.videocutter.app"
     compileSdk = 34
 
+    val autoRunNum = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+
     defaultConfig {
         applicationId = "com.videocutter.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = autoRunNum
+        versionName = "1.$autoRunNum"
     }
 
     buildFeatures {
