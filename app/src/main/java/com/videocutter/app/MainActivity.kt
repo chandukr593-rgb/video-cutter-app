@@ -67,9 +67,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var previewSection: LinearLayout
     private lateinit var playerView: PlayerView
     private lateinit var tvCompareBadge: TextView
+    private lateinit var tvDurationCompare: TextView
     private lateinit var tvActiveAdjusts: TextView
     private lateinit var btnPreviewPlay: Button
     private lateinit var btnCompare: Button
+    private lateinit var tvFooterVersion: TextView
 
     private lateinit var headerAdjust: LinearLayout
     private lateinit var arrowAdjust: TextView
@@ -141,6 +143,7 @@ class MainActivity : AppCompatActivity() {
     private var saveToGalleryAfterExport = false
     private var lastAutoPromptedUrl = ""
 
+    private var originalDurationMs = 0L
     private var videoDurationMs = 0L
     private var videoWidth = 1080
     private var videoHeight = 1920
@@ -170,13 +173,13 @@ class MainActivity : AppCompatActivity() {
 
     private val pickVideoGalleryLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         res.data?.data?.let {
-            selectedRawFile = null; currentDraftFile = null; isBaseAlreadyCut = false
+            selectedRawFile = null; currentDraftFile = null; isBaseAlreadyCut = false; originalDurationMs = 0L
             onVideoPicked(it)
         }
     }
     private val pickVideoFallbackLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let {
-            selectedRawFile = null; currentDraftFile = null; isBaseAlreadyCut = false
+            selectedRawFile = null; currentDraftFile = null; isBaseAlreadyCut = false; originalDurationMs = 0L
             onVideoPicked(it)
         }
     }
@@ -198,6 +201,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         presetManager = PresetManager(this)
         bindViews()
+        tvFooterVersion.text = "Create By Chandu • Private Mode • v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
         setupSpinners()
         loadPresetsSpinner()
         initPlayer()
@@ -236,9 +240,11 @@ class MainActivity : AppCompatActivity() {
         previewSection = findViewById(R.id.previewSection)
         playerView = findViewById(R.id.playerView)
         tvCompareBadge = findViewById(R.id.tvCompareBadge)
+        tvDurationCompare = findViewById(R.id.tvDurationCompare)
         tvActiveAdjusts = findViewById(R.id.tvActiveAdjusts)
         btnPreviewPlay = findViewById(R.id.btnPreviewPlay)
         btnCompare = findViewById(R.id.btnCompare)
+        tvFooterVersion = findViewById(R.id.tvFooterVersion)
 
         headerAdjust = findViewById(R.id.headerAdjust)
         arrowAdjust = findViewById(R.id.arrowAdjust)
@@ -327,6 +333,8 @@ class MainActivity : AppCompatActivity() {
         })
         exoPlayer = player
         playerView.useController = false
+        playerView.setKeepContentOnPlayerReset(true)
+        playerView.setShutterBackgroundColor(Color.TRANSPARENT)
         playerView.player = player
         playerView.setOnClickListener { exoPlayer?.let { if (it.isPlaying) it.pause() else it.play() } }
     }
@@ -635,6 +643,7 @@ class MainActivity : AppCompatActivity() {
                         selectedRawFile = dlFile
                         currentDraftFile = null
                         isBaseAlreadyCut = false
+                        originalDurationMs = 0L
                         resetAllAdjustments()
                         onVideoPicked(Uri.fromFile(dlFile))
                         btnSaveToGallery.visibility = View.VISIBLE
@@ -666,6 +675,7 @@ class MainActivity : AppCompatActivity() {
                             0 -> {
                                 val isDraft = chosen.parentFile?.name == "cut_drafts"
                                 isBaseAlreadyCut = isDraft
+                                originalDurationMs = 0L
                                 currentDraftFile = if (isDraft) chosen else null
                                 selectedRawFile = if (isDraft) null else chosen
                                 onVideoPicked(Uri.fromFile(chosen))
@@ -675,7 +685,7 @@ class MainActivity : AppCompatActivity() {
                             1 -> {
                                 if (chosen.parentFile?.name == "cut_drafts") saveFileToGallery(chosen)
                                 else {
-                                    isBaseAlreadyCut = false; selectedRawFile = chosen
+                                    isBaseAlreadyCut = false; originalDurationMs = 0L; selectedRawFile = chosen
                                     onVideoPicked(Uri.fromFile(chosen))
                                     saveToGalleryAfterExport = true; startExportToPrivateStorage()
                                 }
@@ -698,7 +708,7 @@ class MainActivity : AppCompatActivity() {
             .setMessage("Total App Storage Used: ${StorageHelper.formatBytes(total)}")
             .setPositiveButton("Sab Khali Karein (${StorageHelper.formatBytes(total)})") { _, _ ->
                 val freed = StorageHelper.clearEverything(this)
-                currentDraftFile = null; selectedRawFile = null; selectedVideoUri = null
+                currentDraftFile = null; selectedRawFile = null; selectedVideoUri = null; originalDurationMs = 0L
                 previewSection.visibility = View.GONE; btnSaveToGallery.visibility = View.GONE
                 btnShareVideo.visibility = View.GONE; tvResultInfo.visibility = View.GONE
                 tvVideoInfo.text = "Storage bilkul khali ho gaya!"
@@ -780,6 +790,11 @@ class MainActivity : AppCompatActivity() {
         if (playerView.layoutParams.height != px) { playerView.layoutParams.height = px; playerView.requestLayout() }
     }
 
+    private fun formatSec(ms: Long): String {
+        val totalSec = ms / 1000L
+        return String.format(Locale.US, "%.1fs (%02d:%02d)", ms / 1000.0, totalSec / 60L, totalSec % 60L)
+    }
+
     private fun onVideoPicked(uri: Uri) {
         selectedVideoUri = uri
         val ret = MediaMetadataRetriever()
@@ -798,8 +813,21 @@ class MainActivity : AppCompatActivity() {
             tvVideoInfo.text = "Too short (${formatMs(videoDurationMs)}). Must be > 5.000s!"
             previewSection.visibility = View.GONE; return
         }
-        tvVideoInfo.text = if (isBaseAlreadyCut) "5s Already Cut (${videoWidth}x${videoHeight}) • ${formatMs(videoDurationMs)}"
-        else "Original: ${formatMs(videoDurationMs)} -> 5s Auto-Cut Output: ${formatMs(videoDurationMs - EXACT_CUT_MS)}"
+
+        val beforeMs: Long
+        val afterMs: Long
+        if (isBaseAlreadyCut) {
+            afterMs = videoDurationMs
+            beforeMs = if (originalDurationMs > 0L) originalDurationMs else (videoDurationMs + EXACT_CUT_MS)
+        } else {
+            beforeMs = videoDurationMs
+            originalDurationMs = videoDurationMs
+            afterMs = max(0L, videoDurationMs - EXACT_CUT_MS)
+        }
+
+        val durSummary = "Before: ${formatSec(beforeMs)}  →  After 5s Cut: ${formatSec(afterMs)}"
+        tvDurationCompare.text = durSummary
+        tvVideoInfo.text = "$durSummary (${videoWidth}x${videoHeight})"
 
         adjustPlayerPreviewHeight()
         isCompareBefore = false; updateCompareUi()
@@ -828,7 +856,7 @@ class MainActivity : AppCompatActivity() {
         previewRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
         val r = Runnable { refreshPreview(false) }
         previewRefreshRunnable = r
-        mainHandler.postDelayed(r, if (immediate) 70L else 180L)
+        mainHandler.postDelayed(r, if (immediate) 90L else 280L)
     }
 
     private fun refreshPreview(forceSeek: Boolean) {
@@ -836,10 +864,13 @@ class MainActivity : AppCompatActivity() {
         val p = exoPlayer ?: return
         val pos = if (forceSeek) 0L else max(0L, p.currentPosition)
         val shouldPlay = if (forceSeek) true else p.isPlaying
-        p.stop(); p.clearMediaItems()
+        p.stop()
         p.setVideoEffects(if (isCompareBefore) emptyList() else buildVideoEffects())
         p.setMediaItem(if (isBaseAlreadyCut) MediaItem.fromUri(uri) else buildClippedMediaItem(uri))
-        p.seekTo(pos); p.prepare(); applyPreviewVolume(); p.playWhenReady = shouldPlay
+        p.seekTo(pos)
+        p.prepare()
+        applyPreviewVolume()
+        p.playWhenReady = shouldPlay
     }
 
     private fun buildClippedMediaItem(uri: Uri) = MediaItem.Builder().setUri(uri)
@@ -1046,7 +1077,7 @@ class MainActivity : AppCompatActivity() {
                 .setMessage("Video Movies/VideoCutter mein save ho chuka hai.\n\nKya app ka internal storage abhi khali karein?")
                 .setPositiveButton("Haan, Space Khali Karein") { _, _ ->
                     val freed = StorageHelper.clearEverything(this)
-                    currentDraftFile = null; selectedRawFile = null; selectedVideoUri = null
+                    currentDraftFile = null; selectedRawFile = null; selectedVideoUri = null; originalDurationMs = 0L
                     previewSection.visibility = View.GONE; btnSaveToGallery.visibility = View.GONE; btnShareVideo.visibility = View.GONE
                     updateStorageUi(); toast("${StorageHelper.formatBytes(freed)} khali ho gaya!")
                 }.setNegativeButton("Nahi, App Mein Rakhein", null).show()
