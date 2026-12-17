@@ -9,6 +9,18 @@ android {
 
     val autoRunNum = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
 
+    signingConfigs {
+        getByName("debug") {
+            val customKey = file("${rootProject.projectDir}/chandu_debug.jks")
+            if (customKey.exists()) {
+                storeFile = customKey
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     defaultConfig {
         applicationId = "com.videocutter.app"
         minSdk = 24
@@ -22,6 +34,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
         }
