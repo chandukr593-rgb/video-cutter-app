@@ -30,6 +30,10 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Compute Version Code
+        id: ver
+        run: echo "code=$((100 + ${{ github.run_number }}))" >> $GITHUB_OUTPUT
+
       - name: Build APK
         run: gradle assembleDebug --no-daemon
 
@@ -39,12 +43,12 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.$((100 + ${{ github.run_number }}))
+          tag_name: v1.${{ steps.ver.outputs.code }}
           files: app-release.apk
 
       - name: Update version.json
         run: |
-          NEW_CODE=$((100 + ${{ github.run_number }}))
+          NEW_CODE=${{ steps.ver.outputs.code }}
           cat <<EOF > version.json
           {
             "versionCode": $NEW_CODE,
