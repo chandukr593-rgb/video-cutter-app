@@ -1,627 +1,641 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#0B1120"
-    android:fillViewport="true">
+    android:orientation="vertical">
 
+    <!-- PINNED TOP HEADER + STORAGE -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="14dp">
+        android:background="#151E32"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="10dp">
+
+        <com.google.android.material.imageview.ShapeableImageView
+            android:id="@+id/ivAppLogo"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:scaleType="centerCrop"
+            android:src="@drawable/chandu_logo"
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Material3.Corner.Full" />
 
         <LinearLayout
-            android:layout_width="match_parent"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:background="#151E32"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:padding="12dp">
-
-            <com.google.android.material.imageview.ShapeableImageView
-                android:id="@+id/ivAppLogo"
-                android:layout_width="52dp"
-                android:layout_height="52dp"
-                android:scaleType="centerCrop"
-                android:src="@drawable/chandu_logo"
-                app:shapeAppearanceOverlay="@style/ShapeAppearance.Material3.Corner.Full" />
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="VideoCutter Pro"
-                    android:textColor="#FFFFFF"
-                    android:textSize="18sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Create By Chandu"
-                    android:textColor="#22D3EE"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <Button
-                android:id="@+id/btnCleanStorage"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:backgroundTint="#EF4444"
-                android:text="Clean Space"
-                android:textColor="#FFFFFF"
-                android:textSize="11sp" />
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/tvStorageInfo"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="#111827"
-            android:paddingHorizontal="12dp"
-            android:paddingVertical="6dp"
-            android:text="App Storage Used: 0.0 MB (Tap Clean Space to empty)"
-            android:textColor="#94A3B8"
-            android:textSize="12sp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:background="#151E32"
-            android:orientation="vertical"
-            android:padding="12dp">
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="YouTube Video Link (Auto 5s Cut + Up to 1080p)"
-                android:textColor="#F8FAFC"
-                android:textSize="14sp"
+                android:text="VideoCutter Pro"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
                 android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Create By Chandu"
+                android:textColor="#22D3EE"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/btnCleanStorage"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:backgroundTint="#EF4444"
+            android:text="Clean Space"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/tvStorageInfo"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#111827"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="5dp"
+        android:text="App Storage Used: 0.0 MB (Tap Clean Space to empty)"
+        android:textColor="#94A3B8"
+        android:textSize="11sp" />
+
+    <!-- PINNED LIVE PREVIEW (ALWAYS VISIBLE WHILE ADJUSTING) -->
+    <LinearLayout
+        android:id="@+id/previewSection"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#0F172A"
+        android:orientation="vertical"
+        android:padding="10dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvCompareBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="AFTER (5s Cut + Live Adjust Preview)"
+            android:textColor="#22D3EE"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <androidx.media3.ui.PlayerView
+            android:id="@+id/playerView"
+            android:layout_width="match_parent"
+            android:layout_height="200dp"
+            android:layout_marginTop="4dp"
+            android:background="#000000" />
+
+        <TextView
+            android:id="@+id/tvActiveAdjusts"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="#151E32"
+            android:padding="6dp"
+            android:text="Live Adjustments: None (Original)"
+            android:textColor="#FACC15"
+            android:textSize="11sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnPreviewPlay"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:backgroundTint="#0284C7"
+                android:text="Preview Video"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnCompare"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:backgroundTint="#475569"
+                android:text="Compare: Before"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- SCROLLABLE CONTROLS BELOW -->
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="12dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="horizontal">
+                android:background="#151E32"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="YouTube Video Link (Auto 5s Cut + Up to 1080p)"
+                    android:textColor="#F8FAFC"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/etYoutubeUrl"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_weight="1"
+                        android:background="#0F172A"
+                        android:hint="Paste YouTube video link..."
+                        android:inputType="textUri"
+                        android:paddingHorizontal="10dp"
+                        android:singleLine="true"
+                        android:textColor="#FFFFFF"
+                        android:textColorHint="#64748B"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btnPasteUrl"
+                        android:layout_width="wrap_content"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="6dp"
+                        android:backgroundTint="#334155"
+                        android:text="Paste &amp; Cut"
+                        android:textColor="#FFFFFF"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/btnDownloadYt"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:layout_marginTop="8dp"
+                    android:backgroundTint="#DC2626"
+                    android:text="Download &amp; Direct Cut 5s (Up to 1080p)"
+                    android:textColor="#FFFFFF"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:id="@+id/ytProgressLayout"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <ProgressBar
+                        android:id="@+id/ytProgressBar"
+                        style="?android:attr/progressBarStyleHorizontal"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:max="100" />
+
+                    <TextView
+                        android:id="@+id/tvYtStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Downloading &amp; Auto-Cutting..."
+                        android:textColor="#38BDF8"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnPickVideo"
+                        android:layout_width="0dp"
+                        android:layout_height="42dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="#2563EB"
+                        android:text="Pick Gallery Video"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp" />
+
+                    <Button
+                        android:id="@+id/btnAppDrafts"
+                        android:layout_width="0dp"
+                        android:layout_height="42dp"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="#0D9488"
+                        android:text="My App Videos"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvVideoInfo"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="Koi video selected nahi hai"
+                    android:textColor="#94A3B8"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <!-- ADJUST SECTION (CLOSED BY DEFAULT) -->
+            <LinearLayout
+                android:id="@+id/headerAdjust"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="#1E293B"
+                android:orientation="horizontal"
+                android:padding="12dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Full Color Adjust &amp; My Saved Presets"
+                    android:textColor="#FFFFFF"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/arrowAdjust"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="▼"
+                    android:textColor="#22D3EE" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/contentAdjust"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="#151E32"
+                android:orientation="vertical"
+                android:padding="12dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Mere Saved Presets (Khud Banakar Save Karein):"
+                    android:textColor="#22D3EE"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <Spinner
+                        android:id="@+id/spinnerPresets"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1" />
+
+                    <Button
+                        android:id="@+id/btnApplyPreset"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="6dp"
+                        android:backgroundTint="#0284C7"
+                        android:text="Apply"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnSavePreset"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="#16A34A"
+                        android:text="Save My Preset"
+                        android:textColor="#FFFFFF"
+                        android:textSize="11sp" />
+
+                    <Button
+                        android:id="@+id/btnDeletePreset"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="#B91C1C"
+                        android:text="Delete Preset"
+                        android:textColor="#FFFFFF"
+                        android:textSize="11sp" />
+
+                    <Button
+                        android:id="@+id/btnResetAdjust"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="#475569"
+                        android:text="Reset All"
+                        android:textColor="#FFFFFF"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <TextView android:id="@+id/tvBrightnessVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:text="Brightness: 0" android:textColor="#E2E8F0" android:textSize="12sp" />
+                <SeekBar android:id="@+id/seekBrightness" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="200" android:progress="100" />
+
+                <TextView android:id="@+id/tvContrastVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Contrast: 0" android:textColor="#E2E8F0" android:textSize="12sp" />
+                <SeekBar android:id="@+id/seekContrast" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="200" android:progress="100" />
+
+                <TextView android:id="@+id/tvSaturationVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Saturation: 0" android:textColor="#E2E8F0" android:textSize="12sp" />
+                <SeekBar android:id="@+id/seekSaturation" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="200" android:progress="100" />
+
+                <TextView android:id="@+id/tvLightnessVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Exposure / Lightness: 0" android:textColor="#E2E8F0" android:textSize="12sp" />
+                <SeekBar android:id="@+id/seekLightness" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="200" android:progress="100" />
+
+                <TextView android:id="@+id/tvShadowsVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Shadows: 0" android:textColor="#E2E8F0" android:textSize="12sp" />
+                <SeekBar android:id="@+id/seekShadows" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" android:progress="50" />
+
+                <TextView android:id="@+id/tvHighlightsVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Highlights: 0" android:textColor="#E2E8F0" android:textSize="12sp" />
+                <SeekBar android:id="@+id/seekHighlights" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" android:progress="50" />
+
+                <TextView android:id="@+id/tvWarmthVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Warmth / Temperature: 0" android:textColor="#E2E8F0" android:textSize="12sp" />
+                <SeekBar android:id="@+id/seekWarmth" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" android:progress="50" />
+
+                <TextView android:id="@+id/tvTintVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tint (Green / Magenta): 0" android:textColor="#E2E8F0" android:textSize="12sp" />
+                <SeekBar android:id="@+id/seekTint" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" android:progress="50" />
+
+                <TextView android:id="@+id/tvHueVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Hue / Color Shift: 0°" android:textColor="#E2E8F0" android:textSize="12sp" />
+                <SeekBar android:id="@+id/seekHue" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="360" android:progress="180" />
+            </LinearLayout>
+
+            <!-- OVERLAY SECTION (CLOSED BY DEFAULT) -->
+            <LinearLayout
+                android:id="@+id/headerOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="#1E293B"
+                android:orientation="horizontal"
+                android:padding="12dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Text &amp; Image Overlay"
+                    android:textColor="#FFFFFF"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/arrowOverlay"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="▼"
+                    android:textColor="#22D3EE" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/contentOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="#151E32"
+                android:orientation="vertical"
+                android:padding="12dp"
+                android:visibility="gone">
 
                 <EditText
-                    android:id="@+id/etYoutubeUrl"
-                    android:layout_width="0dp"
-                    android:layout_height="44dp"
-                    android:layout_weight="1"
+                    android:id="@+id/etOverlayText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
                     android:background="#0F172A"
-                    android:hint="Paste YouTube video link..."
-                    android:inputType="textUri"
-                    android:paddingHorizontal="10dp"
-                    android:singleLine="true"
+                    android:hint="Overlay text likhein..."
+                    android:padding="10dp"
                     android:textColor="#FFFFFF"
                     android:textColorHint="#64748B"
                     android:textSize="13sp" />
 
-                <Button
-                    android:id="@+id/btnPasteUrl"
+                <Spinner android:id="@+id/spinnerTextColor" android:layout_width="match_parent" android:layout_height="40dp" android:layout_marginTop="6dp" />
+                <TextView android:id="@+id/tvTextSizeVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Text Size: 42" android:textColor="#E2E8F0" android:textSize="12sp" />
+                <SeekBar android:id="@+id/seekTextSize" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="80" android:progress="26" />
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/switchTextBg"
                     android:layout_width="wrap_content"
-                    android:layout_height="44dp"
-                    android:layout_marginStart="6dp"
-                    android:backgroundTint="#334155"
-                    android:text="Paste &amp; Cut"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:text="Text Background Box"
+                    android:textColor="#E2E8F0" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <Button android:id="@+id/btnPickOverlayImg" android:layout_width="0dp" android:layout_height="38dp" android:layout_weight="1" android:backgroundTint="#334155" android:text="Pick Image" android:textColor="#FFFFFF" android:textSize="12sp" />
+                    <Button android:id="@+id/btnClearOverlayImg" android:layout_width="wrap_content" android:layout_height="38dp" android:layout_marginStart="6dp" android:backgroundTint="#7F1D1D" android:text="Clear" android:textColor="#FFFFFF" android:textSize="12sp" />
+                </LinearLayout>
+
+                <TextView android:id="@+id/tvOverlayImgName" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="No image overlay selected" android:textColor="#94A3B8" android:textSize="12sp" />
+                <TextView android:id="@+id/tvOverlayScaleVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Image Overlay Size: 30%" android:textColor="#E2E8F0" android:textSize="12sp" />
+                <SeekBar android:id="@+id/seekOverlayScale" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="80" android:progress="20" />
+
+                <Spinner android:id="@+id/spinnerOverlayPos" android:layout_width="match_parent" android:layout_height="40dp" />
+                <TextView android:id="@+id/tvOverlayAlphaVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Overlay Opacity: 100%" android:textColor="#E2E8F0" android:textSize="12sp" />
+                <SeekBar android:id="@+id/seekOverlayAlpha" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="90" android:progress="90" />
+            </LinearLayout>
+
+            <!-- AUDIO BOOST & MUSIC SECTION (CLOSED BY DEFAULT) -->
+            <LinearLayout
+                android:id="@+id/headerMusic"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="#1E293B"
+                android:orientation="horizontal"
+                android:padding="12dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Sound Boost (300%) &amp; Music"
                     android:textColor="#FFFFFF"
-                    android:textSize="11sp" />
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/arrowMusic"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="▼"
+                    android:textColor="#22D3EE" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/contentMusic"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="#151E32"
+                android:orientation="vertical"
+                android:padding="12dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/tvVideoVolVal"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Original Video Volume (Boost up to 300%): 100%"
+                    android:textColor="#FACC15"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <SeekBar
+                    android:id="@+id/seekVideoVol"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:max="300"
+                    android:progress="100" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <Button android:id="@+id/btnPickMusic" android:layout_width="0dp" android:layout_height="38dp" android:layout_weight="1" android:backgroundTint="#334155" android:text="Pick Background Music" android:textColor="#FFFFFF" android:textSize="12sp" />
+                    <Button android:id="@+id/btnClearMusic" android:layout_width="wrap_content" android:layout_height="38dp" android:layout_marginStart="6dp" android:backgroundTint="#7F1D1D" android:text="Clear" android:textColor="#FFFFFF" android:textSize="12sp" />
+                </LinearLayout>
+
+                <TextView android:id="@+id/tvMusicName" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="No music selected" android:textColor="#94A3B8" android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/tvMusicVolVal"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Music Volume: 80%"
+                    android:textColor="#E2E8F0"
+                    android:textSize="12sp" />
+
+                <SeekBar
+                    android:id="@+id/seekMusicVol"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:max="200"
+                    android:progress="80" />
             </LinearLayout>
 
             <Button
-                android:id="@+id/btnDownloadYt"
+                android:id="@+id/btnExport"
                 android:layout_width="match_parent"
-                android:layout_height="46dp"
-                android:layout_marginTop="8dp"
-                android:backgroundTint="#DC2626"
-                android:text="Download &amp; Direct Cut 5s (Up to 1080p)"
+                android:layout_height="48dp"
+                android:layout_marginTop="14dp"
+                android:backgroundTint="#0284C7"
+                android:text="Apply Edits &amp; Save Inside App (Not in Gallery)"
                 android:textColor="#FFFFFF"
                 android:textStyle="bold" />
 
-            <LinearLayout
-                android:id="@+id/ytProgressLayout"
+            <Button
+                android:id="@+id/btnCancelExport"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="6dp"
+                android:backgroundTint="#B91C1C"
+                android:text="Cancel"
+                android:textColor="#FFFFFF"
+                android:visibility="gone" />
+
+            <ProgressBar
+                android:id="@+id/progressBar"
+                style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <ProgressBar
-                    android:id="@+id/ytProgressBar"
-                    style="?android:attr/progressBarStyleHorizontal"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:max="100" />
-
-                <TextView
-                    android:id="@+id/tvYtStatus"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Downloading &amp; Auto-Cutting..."
-                    android:textColor="#38BDF8"
-                    android:textSize="12sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/btnPickVideo"
-                    android:layout_width="0dp"
-                    android:layout_height="42dp"
-                    android:layout_weight="1"
-                    android:backgroundTint="#2563EB"
-                    android:text="Pick Gallery Video"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp" />
-
-                <Button
-                    android:id="@+id/btnAppDrafts"
-                    android:layout_width="0dp"
-                    android:layout_height="42dp"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:backgroundTint="#0D9488"
-                    android:text="My App Videos"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp" />
-            </LinearLayout>
+                android:max="100"
+                android:visibility="gone" />
 
             <TextView
-                android:id="@+id/tvVideoInfo"
+                android:id="@+id/tvProgress"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="Koi video selected nahi hai"
-                android:textColor="#94A3B8"
-                android:textSize="12sp" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/previewSection"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:background="#151E32"
-            android:orientation="vertical"
-            android:padding="12dp"
-            android:visibility="gone">
-
-            <TextView
-                android:id="@+id/tvCompareBadge"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="AFTER (5s Cut + Live Adjust Preview)"
-                android:textColor="#22D3EE"
+                android:textColor="#38BDF8"
                 android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <androidx.media3.ui.PlayerView
-                android:id="@+id/playerView"
-                android:layout_width="match_parent"
-                android:layout_height="240dp"
-                android:layout_marginTop="6dp"
-                android:background="#000000" />
+                android:visibility="gone" />
 
             <TextView
-                android:id="@+id/tvActiveAdjusts"
+                android:id="@+id/tvResultInfo"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:background="#0F172A"
-                android:padding="6dp"
-                android:text="Live Adjustments: None (Original)"
-                android:textColor="#FACC15"
-                android:textSize="11sp" />
+                android:textColor="#22C55E"
+                android:textSize="13sp"
+                android:visibility="gone" />
 
-            <LinearLayout
+            <Button
+                android:id="@+id/btnSaveToGallery"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:layout_height="52dp"
                 android:layout_marginTop="8dp"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/btnPreviewPlay"
-                    android:layout_width="0dp"
-                    android:layout_height="40dp"
-                    android:layout_weight="1"
-                    android:backgroundTint="#0284C7"
-                    android:text="Preview Video"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp" />
-
-                <Button
-                    android:id="@+id/btnCompare"
-                    android:layout_width="0dp"
-                    android:layout_height="40dp"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:backgroundTint="#475569"
-                    android:text="Compare: Before"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/headerAdjust"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:background="#1E293B"
-            android:orientation="horizontal"
-            android:padding="12dp">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Full Color Adjust &amp; My Saved Presets"
+                android:backgroundTint="#16A34A"
+                android:text="SAVE TO GALLERY (Movies/VideoCutter)"
                 android:textColor="#FFFFFF"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+                android:textStyle="bold"
+                android:visibility="gone" />
 
-            <TextView
-                android:id="@+id/arrowAdjust"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="▲"
-                android:textColor="#22D3EE" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/contentAdjust"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="#151E32"
-            android:orientation="vertical"
-            android:padding="12dp">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Mere Saved Presets (Khud Banakar Save Karein):"
-                android:textColor="#22D3EE"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <LinearLayout
+            <Button
+                android:id="@+id/btnShareVideo"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <Spinner
-                    android:id="@+id/spinnerPresets"
-                    android:layout_width="0dp"
-                    android:layout_height="40dp"
-                    android:layout_weight="1" />
-
-                <Button
-                    android:id="@+id/btnApplyPreset"
-                    android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginStart="6dp"
-                    android:backgroundTint="#0284C7"
-                    android:text="Apply"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:layout_height="44dp"
                 android:layout_marginTop="6dp"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/btnSavePreset"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_weight="1"
-                    android:backgroundTint="#16A34A"
-                    android:text="Save My Preset"
-                    android:textColor="#FFFFFF"
-                    android:textSize="11sp" />
-
-                <Button
-                    android:id="@+id/btnDeletePreset"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_marginStart="6dp"
-                    android:layout_weight="1"
-                    android:backgroundTint="#B91C1C"
-                    android:text="Delete Preset"
-                    android:textColor="#FFFFFF"
-                    android:textSize="11sp" />
-
-                <Button
-                    android:id="@+id/btnResetAdjust"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_marginStart="6dp"
-                    android:layout_weight="1"
-                    android:backgroundTint="#475569"
-                    android:text="Reset All"
-                    android:textColor="#FFFFFF"
-                    android:textSize="11sp" />
-            </LinearLayout>
-
-            <TextView android:id="@+id/tvBrightnessVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:text="Brightness: 0" android:textColor="#E2E8F0" android:textSize="12sp" />
-            <SeekBar android:id="@+id/seekBrightness" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="200" android:progress="100" />
-
-            <TextView android:id="@+id/tvContrastVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Contrast: 0" android:textColor="#E2E8F0" android:textSize="12sp" />
-            <SeekBar android:id="@+id/seekContrast" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="200" android:progress="100" />
-
-            <TextView android:id="@+id/tvSaturationVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Saturation: 0" android:textColor="#E2E8F0" android:textSize="12sp" />
-            <SeekBar android:id="@+id/seekSaturation" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="200" android:progress="100" />
-
-            <TextView android:id="@+id/tvLightnessVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Exposure / Lightness: 0" android:textColor="#E2E8F0" android:textSize="12sp" />
-            <SeekBar android:id="@+id/seekLightness" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="200" android:progress="100" />
-
-            <TextView android:id="@+id/tvShadowsVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Shadows: 0" android:textColor="#E2E8F0" android:textSize="12sp" />
-            <SeekBar android:id="@+id/seekShadows" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" android:progress="50" />
-
-            <TextView android:id="@+id/tvHighlightsVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Highlights: 0" android:textColor="#E2E8F0" android:textSize="12sp" />
-            <SeekBar android:id="@+id/seekHighlights" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" android:progress="50" />
-
-            <TextView android:id="@+id/tvWarmthVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Warmth / Temperature: 0" android:textColor="#E2E8F0" android:textSize="12sp" />
-            <SeekBar android:id="@+id/seekWarmth" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" android:progress="50" />
-
-            <TextView android:id="@+id/tvTintVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tint (Green / Magenta): 0" android:textColor="#E2E8F0" android:textSize="12sp" />
-            <SeekBar android:id="@+id/seekTint" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" android:progress="50" />
-
-            <TextView android:id="@+id/tvHueVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Hue / Color Shift: 0°" android:textColor="#E2E8F0" android:textSize="12sp" />
-            <SeekBar android:id="@+id/seekHue" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="360" android:progress="180" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/headerOverlay"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:background="#1E293B"
-            android:orientation="horizontal"
-            android:padding="12dp">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Text &amp; Image Overlay"
+                android:backgroundTint="#7C3AED"
+                android:text="Share Video"
                 android:textColor="#FFFFFF"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+                android:visibility="gone" />
 
             <TextView
-                android:id="@+id/arrowOverlay"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="▼"
-                android:textColor="#22D3EE" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/contentOverlay"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="#151E32"
-            android:orientation="vertical"
-            android:padding="12dp"
-            android:visibility="gone">
-
-            <EditText
-                android:id="@+id/etOverlayText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="#0F172A"
-                android:hint="Overlay text likhein..."
-                android:padding="10dp"
-                android:textColor="#FFFFFF"
-                android:textColorHint="#64748B"
-                android:textSize="13sp" />
-
-            <Spinner android:id="@+id/spinnerTextColor" android:layout_width="match_parent" android:layout_height="40dp" android:layout_marginTop="6dp" />
-            <TextView android:id="@+id/tvTextSizeVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Text Size: 42" android:textColor="#E2E8F0" android:textSize="12sp" />
-            <SeekBar android:id="@+id/seekTextSize" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="80" android:progress="26" />
-
-            <androidx.appcompat.widget.SwitchCompat
-                android:id="@+id/switchTextBg"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:checked="true"
-                android:text="Text Background Box"
-                android:textColor="#E2E8F0" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:orientation="horizontal">
-
-                <Button android:id="@+id/btnPickOverlayImg" android:layout_width="0dp" android:layout_height="38dp" android:layout_weight="1" android:backgroundTint="#334155" android:text="Pick Image" android:textColor="#FFFFFF" android:textSize="12sp" />
-                <Button android:id="@+id/btnClearOverlayImg" android:layout_width="wrap_content" android:layout_height="38dp" android:layout_marginStart="6dp" android:backgroundTint="#7F1D1D" android:text="Clear" android:textColor="#FFFFFF" android:textSize="12sp" />
-            </LinearLayout>
-
-            <TextView android:id="@+id/tvOverlayImgName" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="No image overlay selected" android:textColor="#94A3B8" android:textSize="12sp" />
-            <TextView android:id="@+id/tvOverlayScaleVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Image Overlay Size: 30%" android:textColor="#E2E8F0" android:textSize="12sp" />
-            <SeekBar android:id="@+id/seekOverlayScale" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="80" android:progress="20" />
-
-            <Spinner android:id="@+id/spinnerOverlayPos" android:layout_width="match_parent" android:layout_height="40dp" />
-            <TextView android:id="@+id/tvOverlayAlphaVal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Overlay Opacity: 100%" android:textColor="#E2E8F0" android:textSize="12sp" />
-            <SeekBar android:id="@+id/seekOverlayAlpha" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="90" android:progress="90" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/headerMusic"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:background="#1E293B"
-            android:orientation="horizontal"
-            android:padding="12dp">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Sound Boost (300%) &amp; Music"
-                android:textColor="#FFFFFF"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/arrowMusic"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="▲"
-                android:textColor="#22D3EE" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/contentMusic"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="#151E32"
-            android:orientation="vertical"
-            android:padding="12dp">
-
-            <TextView
-                android:id="@+id/tvVideoVolVal"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Original Video Volume (Boost up to 300%): 100%"
-                android:textColor="#FACC15"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <SeekBar
-                android:id="@+id/seekVideoVol"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:max="300"
-                android:progress="100" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="horizontal">
-
-                <Button android:id="@+id/btnPickMusic" android:layout_width="0dp" android:layout_height="38dp" android:layout_weight="1" android:backgroundTint="#334155" android:text="Pick Background Music" android:textColor="#FFFFFF" android:textSize="12sp" />
-                <Button android:id="@+id/btnClearMusic" android:layout_width="wrap_content" android:layout_height="38dp" android:layout_marginStart="6dp" android:backgroundTint="#7F1D1D" android:text="Clear" android:textColor="#FFFFFF" android:textSize="12sp" />
-            </LinearLayout>
-
-            <TextView android:id="@+id/tvMusicName" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="No music selected" android:textColor="#94A3B8" android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/tvMusicVolVal"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="Music Volume: 80%"
-                android:textColor="#E2E8F0"
+                android:layout_marginTop="14dp"
+                android:gravity="center"
+                android:text="Create By Chandu • Private In-App Mode"
+                android:textColor="#64748B"
                 android:textSize="12sp" />
 
-            <SeekBar
-                android:id="@+id/seekMusicVol"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:max="200"
-                android:progress="80" />
         </LinearLayout>
-
-        <Button
-            android:id="@+id/btnExport"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginTop="14dp"
-            android:backgroundTint="#0284C7"
-            android:text="Apply Edits &amp; Save Inside App (Not in Gallery)"
-            android:textColor="#FFFFFF"
-            android:textStyle="bold" />
-
-        <Button
-            android:id="@+id/btnCancelExport"
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:layout_marginTop="6dp"
-            android:backgroundTint="#B91C1C"
-            android:text="Cancel"
-            android:textColor="#FFFFFF"
-            android:visibility="gone" />
-
-        <ProgressBar
-            android:id="@+id/progressBar"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:max="100"
-            android:visibility="gone" />
-
-        <TextView
-            android:id="@+id/tvProgress"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textColor="#38BDF8"
-            android:textSize="12sp"
-            android:visibility="gone" />
-
-        <TextView
-            android:id="@+id/tvResultInfo"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:textColor="#22C55E"
-            android:textSize="13sp"
-            android:visibility="gone" />
-
-        <Button
-            android:id="@+id/btnSaveToGallery"
-            android:layout_width="match_parent"
-            android:layout_height="52dp"
-            android:layout_marginTop="8dp"
-            android:backgroundTint="#16A34A"
-            android:text="SAVE TO GALLERY (Movies/VideoCutter)"
-            android:textColor="#FFFFFF"
-            android:textStyle="bold"
-            android:visibility="gone" />
-
-        <Button
-            android:id="@+id/btnShareVideo"
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:layout_marginTop="6dp"
-            android:backgroundTint="#7C3AED"
-            android:text="Share Video"
-            android:textColor="#FFFFFF"
-            android:visibility="gone" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:gravity="center"
-            android:text="Create By Chandu • Private In-App Mode"
-            android:textColor="#64748B"
-            android:textSize="12sp" />
-
-    </LinearLayout>
-</ScrollView>
+    </ScrollView>
+</LinearLayout>
