@@ -1,0 +1,84 @@
+package com.videocutter.app
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class AdjustPreset(
+    val name: String,
+    val brightness: Int,
+    val contrast: Int,
+    val saturation: Int,
+    val lightness: Int,
+    val shadows: Int,
+    val highlights: Int,
+    val warmth: Int,
+    val tint: Int,
+    val hue: Int
+)
+
+class PresetManager(context: Context) {
+
+    private val prefs = context.getSharedPreferences("chandu_custom_presets", Context.MODE_PRIVATE)
+
+    fun getCustomPresets(): MutableList<AdjustPreset> {
+        val list = mutableListOf<AdjustPreset>()
+        val raw = prefs.getString("custom_presets", "[]") ?: "[]"
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                list.add(
+                    AdjustPreset(
+                        name = o.getString("name"),
+                        brightness = o.optInt("brightness", 100),
+                        contrast = o.optInt("contrast", 100),
+                        saturation = o.optInt("saturation", 100),
+                        lightness = o.optInt("lightness", 100),
+                        shadows = o.optInt("shadows", 50),
+                        highlights = o.optInt("highlights", 50),
+                        warmth = o.optInt("warmth", 50),
+                        tint = o.optInt("tint", 50),
+                        hue = o.optInt("hue", 180)
+                    )
+                )
+            }
+        } catch (_: Exception) {
+        }
+        return list
+    }
+
+    fun saveCustomPreset(preset: AdjustPreset) {
+        val list = getCustomPresets()
+        list.removeAll { it.name.equals(preset.name, ignoreCase = true) }
+        list.add(preset)
+        persist(list)
+    }
+
+    fun deleteCustomPreset(name: String): Boolean {
+        val list = getCustomPresets()
+        val removed = list.removeAll { it.name == name }
+        if (removed) persist(list)
+        return removed
+    }
+
+    private fun persist(list: List<AdjustPreset>) {
+        val arr = JSONArray()
+        for (p in list) {
+            val o = JSONObject().apply {
+                put("name", p.name)
+                put("brightness", p.brightness)
+                put("contrast", p.contrast)
+                put("saturation", p.saturation)
+                put("lightness", p.lightness)
+                put("shadows", p.shadows)
+                put("highlights", p.highlights)
+                put("warmth", p.warmth)
+                put("tint", p.tint)
+                put("hue", p.hue)
+            }
+            arr.put(o)
+        }
+        prefs.edit().putString("custom_presets", arr.toString()).apply()
+    }
+}
