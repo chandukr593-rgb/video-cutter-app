@@ -1,0 +1,61 @@
+name: Auto Build APK & Update
+
+on:
+  push:
+    branches: [ "main" ]
+    paths-ignore:
+      - "version.json"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build APK
+        run: ./gradlew assembleDebug
+
+      - name: Read versionCode and versionName
+        id: ver
+        run: |
+          VCODE=$(grep "versionCode =" app/build.gradle.kts | awk '{print $3}')
+          VNAME=$(grep "versionName =" app/build.gradle.kts | awk -F'"' '{print $2}')
+          echo "vcode=$VCODE" >> $GITHUB_OUTPUT
+          echo "vname=$VNAME" >> $GITHUB_OUTPUT
+
+      - name: Rename APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk app-release.apk
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.vname }}.${{ steps.ver.outputs.vcode }}
+          files: app-release.apk
+
+      - name: Update version.json
+        run: |
+          cat <<EOF > version.json
+          {
+            "versionCode": ${{ steps.ver.outputs.vcode }},
+            "versionName": "${{ steps.ver.outputs.vname }}",
+            "apkUrl": "https://github.com/${{ github.repository }}/releases/download/v${{ steps.ver.outputs.vname }}.${{ steps.ver.outputs.vcode }}/app-release.apk",
+            "changelog": "New update v${{ steps.ver.outputs.vname }} ready!"
+          }
+          EOF
+          git config user.name "github-actions"
+          git config user.email "github-actions@github.com"
+          git add version.json
+          git commit -m "Update version.json to ${{ steps.ver.outputs.vcode }}" || true
+          git push
