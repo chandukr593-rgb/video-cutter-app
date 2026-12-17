@@ -510,6 +510,7 @@ class MainActivity : AppCompatActivity() {
     private var currentDraftFile: File? = null
     private var isBaseAlreadyCut: Boolean = false
     private var saveToGalleryAfterExport: Boolean = false
+    private var lastAutoPromptedUrl: String = ""
 
     private var videoDurationMs: Long = 0L
     private var videoWidth: Int = 1080
@@ -527,6 +528,7 @@ class MainActivity : AppCompatActivity() {
     private var activeTransformer: Transformer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val bgExecutor = Executors.newSingleThreadExecutor()
+    @Volatile
     private var ytEngineReady = false
     private var progressRunnable: Runnable? = null
     private var previewRefreshRunnable: Runnable? = null
@@ -590,7 +592,7 @@ class MainActivity : AppCompatActivity() {
         setupSpinners()
         loadPresetsSpinner()
         initPlayer()
-        initYouTubeEngine()
+        initYouTubeEngineAsync()
         setupListeners()
         updateStorageUi()
         updateActiveAdjustsSummary()
@@ -600,6 +602,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleIncomingShareIntent(intent)
     }
 
@@ -711,9 +714,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun initPlayer() {
         val player = ExoPlayer.Builder(this).build()
+        player.repeatMode = Player.REPEAT_MODE_ONE
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                btnPreviewPlay.text = if (isPlaying) "Pause Preview" else "Preview Video"
+                btnPreviewPlay.text = if (isPlaying) "Pause Preview" else "Play Preview"
                 syncMusicPlayback(isPlaying)
             }
 
@@ -722,7 +726,12 @@ class MainActivity : AppCompatActivity() {
             }
         })
         exoPlayer = player
+        playerView.useController = false
         playerView.player = player
+        playerView.setOnClickListener {
+            val p = exoPlayer ?: return@setOnClickListener
+            if (p.isPlaying) p.pause() else p.play()
+        }
     }
 
     private fun setupLoudnessEnhancer(sessionId: Int) {
@@ -757,20 +766,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun initYouTubeEngine() {
+    @Synchronized
+    private fun ensureYouTubeEngineBlocking() {
+        if (ytEngineReady) return
+        YoutubeDL.getInstance().init(applicationContext)
+        FFmpeg.getInstance().init(applicationContext)
+        ytEngineReady = true
+    }
+
+    private fun initYouTubeEngineAsync() {
         bgExecutor.execute {
             try {
-                YoutubeDL.getInstance().init(applicationContext)
-                FFmpeg.getInstance().init(applicationContext)
-                try {
-                    YoutubeDL.getInstance().updateYoutubeDL(applicationContext)
-                } catch (_: Exception) {
-                }
-                ytEngineReady = true
-            } catch (e: Exception) {
-                mainHandler.post {
-                    toast("YouTube engine init error: ${e.message}")
-                }
+                ensureYouTubeEngineBlocking()
+            } catch (_: Exception) {
             }
         }
     }
@@ -779,7 +787,8 @@ class MainActivity : AppCompatActivity() {
         if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             val shared = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
             val cleanUrl = extractYoutubeUrl(shared)
-            if (cleanUrl.isNotEmpty()) {
+            if (cleanUrl.contains("youtube.com") || cleanUrl.contains("youtu.be")) {
+                lastAutoPromptedUrl = cleanUrl
                 etYoutubeUrl.setText(cleanUrl)
                 showQualityDialogAndDownload(cleanUrl)
             }
@@ -818,11 +827,27 @@ class MainActivity : AppCompatActivity() {
 
         btnCleanStorage.setOnClickListener { showStorageCleanupDialog() }
 
+        etYoutubeUrl.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) {
+                val raw = s?.toString() ?: return
+                val cleanUrl = extractYoutubeUrl(raw)
+                if ((cleanUrl.contains("youtube.com/") || cleanUrl.contains("youtu.be/")) &&
+                    cleanUrl != lastAutoPromptedUrl
+                ) {
+                    lastAutoPromptedUrl = cleanUrl
+                    showQualityDialogAndDownload(cleanUrl)
+                }
+            }
+            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+            override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+        })
+
         btnPasteUrl.setOnClickListener {
             val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val clipText = cb.primaryClip?.getItemAt(0)?.text?.toString() ?: ""
             val cleanUrl = extractYoutubeUrl(clipText)
             if (cleanUrl.contains("youtube.com") || cleanUrl.contains("youtu.be")) {
+                lastAutoPromptedUrl = cleanUrl
                 etYoutubeUrl.setText(cleanUrl)
                 showQualityDialogAndDownload(cleanUrl)
             } else if (cleanUrl.isNotBlank()) {
@@ -839,6 +864,7 @@ class MainActivity : AppCompatActivity() {
                 toast("Valid YouTube Video Link daalein!")
                 return@setOnClickListener
             }
+            lastAutoPromptedUrl = url
             showQualityDialogAndDownload(url)
         }
 
@@ -897,6 +923,8 @@ class MainActivity : AppCompatActivity() {
 
         btnResetAdjust.setOnClickListener {
             resetAllAdjustments()
+            isCompareBefore = false
+            updateCompareUi()
             schedulePreviewRefresh(immediate = true)
         }
 
@@ -905,6 +933,10 @@ class MainActivity : AppCompatActivity() {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     onUpdate(p)
                     if (isAdjust && fromUser) {
+                        if (isCompareBefore) {
+                            isCompareBefore = false
+                            updateCompareUi()
+                        }
                         updateActiveAdjustsSummary()
                         schedulePreviewRefresh(immediate = false)
                     }
@@ -927,18 +959,30 @@ class MainActivity : AppCompatActivity() {
         seekHue.setOnSeekBarChangeListener(onSeek({ p -> tvHueVal.text = "Hue / Color Shift: ${p - 180}°" }, true))
 
         etOverlayText.addTextChangedListener(object : TextWatcher {
-            override fun afterTextChanged(s: Editable?) { schedulePreviewRefresh(immediate = false) }
+            override fun afterTextChanged(s: Editable?) {
+                isCompareBefore = false
+                updateCompareUi()
+                schedulePreviewRefresh(immediate = false)
+            }
             override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
             override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
         })
 
         val itemSel = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) { schedulePreviewRefresh(immediate = false) }
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                isCompareBefore = false
+                updateCompareUi()
+                schedulePreviewRefresh(immediate = false)
+            }
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
         spinnerTextColor.onItemSelectedListener = itemSel
         spinnerOverlayPos.onItemSelectedListener = itemSel
-        switchTextBg.setOnCheckedChangeListener { _, _ -> schedulePreviewRefresh(immediate = true) }
+        switchTextBg.setOnCheckedChangeListener { _, _ ->
+            isCompareBefore = false
+            updateCompareUi()
+            schedulePreviewRefresh(immediate = true)
+        }
 
         seekTextSize.setOnSeekBarChangeListener(onSeek({ p -> tvTextSizeVal.text = "Text Size: ${p + 16}" }, true))
         seekOverlayScale.setOnSeekBarChangeListener(onSeek({ p -> tvOverlayScaleVal.text = "Image Overlay Size: ${p + 10}%" }, true))
@@ -1026,15 +1070,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showQualityDialogAndDownload(url: String) {
-        if (!ytEngineReady) {
-            toast("YouTube engine update/load ho raha hai, 3 second baad try karein...")
-            return
-        }
         val labels = arrayOf("1080p Full HD (Best)", "720p HD", "480p SD", "360p Low (Data Saver)")
         val heights = intArrayOf(1080, 720, 480, 360)
 
         AlertDialog.Builder(this)
-            .setTitle("Quality Choose Karein (Direct 5s Cut Hoga)")
+            .setTitle("Quality Choose Karein (Direct App Mein Aayega)")
             .setItems(labels) { _, which ->
                 startYouTubeDownloadAndAutoCut(normalizeYoutubeUrl(url), heights[which], labels[which])
             }
@@ -1081,10 +1121,11 @@ class MainActivity : AppCompatActivity() {
         btnDownloadYt.isEnabled = false
         ytProgressLayout.visibility = View.VISIBLE
         ytProgressBar.isIndeterminate = true
-        tvYtStatus.text = "Fetching $qualityLabel..."
+        tvYtStatus.text = "Preparing $qualityLabel..."
 
         bgExecutor.execute {
             try {
+                ensureYouTubeEngineBlocking()
                 val outDir = StorageHelper.getDownloadsDir(this)
                 val outTemplate = File(outDir, "yt_raw_${System.currentTimeMillis()}.%(ext)s").absolutePath
 
@@ -1183,7 +1224,7 @@ class MainActivity : AppCompatActivity() {
                     btnShareVideo.visibility = View.VISIBLE
                     tvResultInfo.visibility = View.VISIBLE
                     tvResultInfo.text = "5.000s Cut Ready! (Gallery mein ABHI SAVE NAHI hua — Adjust karein ya Save to Gallery dabayein)"
-                    toast("Video 5s cut ho gaya! Upar live preview mein Adjust dekhein.")
+                    toast("Video app mein aa gaya! Upar preview mein dekhein.")
                 }
 
                 override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
@@ -1313,6 +1354,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyPreset(p: AdjustPreset) {
+        isCompareBefore = false
+        updateCompareUi()
         seekBrightness.progress = p.brightness
         seekContrast.progress = p.contrast
         seekSaturation.progress = p.saturation
@@ -1400,7 +1443,19 @@ class MainActivity : AppCompatActivity() {
     private fun onOverlayImagePicked(uri: Uri) {
         overlayImgUri = uri
         tvOverlayImgName.text = "Image: " + getDisplayName(uri)
+        isCompareBefore = false
+        updateCompareUi()
         schedulePreviewRefresh(immediate = true)
+    }
+
+    private fun adjustPlayerPreviewHeight() {
+        val dpHeight = if (videoHeight > videoWidth) 320 else 210
+        val px = (dpHeight * resources.displayMetrics.density).roundToInt()
+        val lp = playerView.layoutParams
+        if (lp.height != px) {
+            lp.height = px
+            playerView.layoutParams = lp
+        }
     }
 
     private fun onVideoPicked(uri: Uri) {
@@ -1443,6 +1498,7 @@ class MainActivity : AppCompatActivity() {
             "Original: ${formatMs(videoDurationMs)} (${videoWidth}x${videoHeight}) -> 5s Cut Output: ${formatMs(newDur)}"
         }
 
+        adjustPlayerPreviewHeight()
         isCompareBefore = false
         updateCompareUi()
         previewSection.visibility = View.VISIBLE
@@ -1451,15 +1507,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateCompareUi() {
         if (isCompareBefore) {
-            tvCompareBadge.text = "BEFORE (Bina Adjust Ke)"
+            tvCompareBadge.text = "SHOWING: ORIGINAL (Before)"
             tvCompareBadge.setTextColor(Color.parseColor("#F59E0B"))
-            btnCompare.text = "Compare: After"
+            btnCompare.text = "Show Edited (After)"
             applyPreviewVolume()
             musicPreviewPlayer?.pause()
         } else {
-            tvCompareBadge.text = "AFTER (5s Cut + Live Adjust Preview)"
+            tvCompareBadge.text = "SHOWING: EDITED (Live Adjust)"
             tvCompareBadge.setTextColor(Color.parseColor("#22D3EE"))
-            btnCompare.text = "Compare: Before"
+            btnCompare.text = "Show Original (Before)"
             applyPreviewVolume()
             if (exoPlayer?.isPlaying == true) syncMusicPlayback(true)
         }
@@ -1471,14 +1527,14 @@ class MainActivity : AppCompatActivity() {
         previewRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
         val r = Runnable { refreshPreview(forceSeek = false) }
         previewRefreshRunnable = r
-        mainHandler.postDelayed(r, if (immediate) 80L else 220L)
+        mainHandler.postDelayed(r, if (immediate) 80L else 200L)
     }
 
     private fun refreshPreview(forceSeek: Boolean) {
         val uri = selectedVideoUri ?: return
         val p = exoPlayer ?: return
         val pos = if (forceSeek) 0L else max(0L, p.currentPosition)
-        val shouldPlay = if (forceSeek) false else p.isPlaying
+        val shouldPlay = if (forceSeek) true else p.isPlaying
 
         p.stop()
         p.clearMediaItems()
