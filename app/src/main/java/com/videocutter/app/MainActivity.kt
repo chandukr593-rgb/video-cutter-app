@@ -1,6 +1,7 @@
 package com.videocutter.app
 
 import android.Manifest
+import android.app.Activity
 import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
@@ -25,8 +26,10 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
@@ -74,9 +77,13 @@ import com.google.common.collect.ImmutableList
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.nio.ByteBuffer
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -85,6 +92,329 @@ import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+object AppConfig {
+    const val GITHUB_USER = "chandukr593-rgb"
+    const val GITHUB_REPO = "video-cutter-app"
+    const val GITHUB_BRANCH = "main"
+
+    fun isConfigured(): Boolean {
+        return GITHUB_USER.isNotBlank() && GITHUB_REPO.isNotBlank()
+    }
+
+    fun getVersionJsonUrl(): String {
+        return "https://raw.githubusercontent.com/$GITHUB_USER/$GITHUB_REPO/$GITHUB_BRANCH/version.json"
+    }
+}
+
+data class AdjustPreset(
+    val name: String,
+    val brightness: Int,
+    val contrast: Int,
+    val saturation: Int,
+    val lightness: Int,
+    val shadows: Int,
+    val highlights: Int,
+    val warmth: Int,
+    val tint: Int,
+    val hue: Int
+)
+
+class PresetManager(context: Context) {
+
+    private val prefs = context.getSharedPreferences("chandu_custom_presets", Context.MODE_PRIVATE)
+
+    fun getCustomPresets(): MutableList<AdjustPreset> {
+        val list = mutableListOf<AdjustPreset>()
+        val raw = prefs.getString("custom_presets", "[]") ?: "[]"
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                list.add(
+                    AdjustPreset(
+                        name = o.getString("name"),
+                        brightness = o.optInt("brightness", 100),
+                        contrast = o.optInt("contrast", 100),
+                        saturation = o.optInt("saturation", 100),
+                        lightness = o.optInt("lightness", 100),
+                        shadows = o.optInt("shadows", 50),
+                        highlights = o.optInt("highlights", 50),
+                        warmth = o.optInt("warmth", 50),
+                        tint = o.optInt("tint", 50),
+                        hue = o.optInt("hue", 180)
+                    )
+                )
+            }
+        } catch (_: Exception) {
+        }
+        return list
+    }
+
+    fun saveCustomPreset(preset: AdjustPreset) {
+        val list = getCustomPresets()
+        list.removeAll { it.name.equals(preset.name, ignoreCase = true) }
+        list.add(preset)
+        persist(list)
+    }
+
+    fun deleteCustomPreset(name: String): Boolean {
+        val list = getCustomPresets()
+        val removed = list.removeAll { it.name == name }
+        if (removed) persist(list)
+        return removed
+    }
+
+    private fun persist(list: List<AdjustPreset>) {
+        val arr = JSONArray()
+        for (p in list) {
+            val o = JSONObject().apply {
+                put("name", p.name)
+                put("brightness", p.brightness)
+                put("contrast", p.contrast)
+                put("saturation", p.saturation)
+                put("lightness", p.lightness)
+                put("shadows", p.shadows)
+                put("highlights", p.highlights)
+                put("warmth", p.warmth)
+                put("tint", p.tint)
+                put("hue", p.hue)
+            }
+            arr.put(o)
+        }
+        prefs.edit().putString("custom_presets", arr.toString()).apply()
+    }
+}
+
+object StorageHelper {
+
+    fun getDownloadsDir(context: Context): File {
+        return File(context.filesDir, "yt_downloads").apply { if (!exists()) mkdirs() }
+    }
+
+    fun getDraftsDir(context: Context): File {
+        return File(context.filesDir, "cut_drafts").apply { if (!exists()) mkdirs() }
+    }
+
+    fun getStoredVideos(context: Context): List<File> {
+        val drafts = getDraftsDir(context).listFiles()?.filter { it.isFile && it.extension == "mp4" } ?: emptyList()
+        val downloads = getDownloadsDir(context).listFiles()?.filter { it.isFile && it.extension == "mp4" } ?: emptyList()
+        return (drafts + downloads).sortedByDescending { it.lastModified() }
+    }
+
+    fun getDirSizeBytes(dir: File): Long {
+        if (!dir.exists()) return 0L
+        var total = 0L
+        dir.listFiles()?.forEach { f ->
+            total += if (f.isDirectory) getDirSizeBytes(f) else f.length()
+        }
+        return total
+    }
+
+    fun getTotalAppMediaBytes(context: Context): Long {
+        return getDirSizeBytes(getDownloadsDir(context)) +
+            getDirSizeBytes(getDraftsDir(context)) +
+            getDirSizeBytes(context.cacheDir)
+    }
+
+    fun clearDownloads(context: Context): Long {
+        val freed = getDirSizeBytes(getDownloadsDir(context))
+        getDownloadsDir(context).listFiles()?.forEach { it.deleteRecursively() }
+        return freed
+    }
+
+    fun clearDrafts(context: Context): Long {
+        val freed = getDirSizeBytes(getDraftsDir(context))
+        getDraftsDir(context).listFiles()?.forEach { it.deleteRecursively() }
+        return freed
+    }
+
+    fun clearCache(context: Context): Long {
+        val freed = getDirSizeBytes(context.cacheDir)
+        context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+        return freed
+    }
+
+    fun clearEverything(context: Context): Long {
+        return clearDownloads(context) + clearDrafts(context) + clearCache(context)
+    }
+
+    fun formatBytes(bytes: Long): String {
+        val mb = bytes / (1024.0 * 1024.0)
+        return if (mb >= 1024.0) {
+            String.format(Locale.US, "%.2f GB", mb / 1024.0)
+        } else {
+            String.format(Locale.US, "%.1f MB", mb)
+        }
+    }
+}
+
+object UpdateManager {
+
+    private val executor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var activeDialog: AlertDialog? = null
+
+    fun checkForMandatoryUpdate(activity: Activity) {
+        if (!AppConfig.isConfigured()) return
+
+        executor.execute {
+            try {
+                val checkUrl = "${AppConfig.getVersionJsonUrl()}?t=${System.currentTimeMillis()}"
+                val conn = (URL(checkUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                }
+                if (conn.responseCode != 200) return@execute
+
+                val jsonStr = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+
+                val json = JSONObject(jsonStr)
+                val remoteCode = json.getInt("versionCode")
+                val remoteName = json.optString("versionName", "$remoteCode")
+                val apkUrl = json.getString("apkUrl")
+                val changelog = json.optString("changelog", "New update available on GitHub.")
+
+                if (remoteCode > BuildConfig.VERSION_CODE) {
+                    mainHandler.post {
+                        if (!activity.isFinishing && !activity.isDestroyed) {
+                            showForceUpdateDialog(activity, remoteName, apkUrl, changelog)
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun showForceUpdateDialog(
+        activity: Activity,
+        versionName: String,
+        apkUrl: String,
+        changelog: String
+    ) {
+        if (activeDialog?.isShowing == true) return
+
+        val container = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(50, 30, 50, 20)
+        }
+        val msgView = TextView(activity).apply {
+            text = "Naya Update v$versionName GitHub par aa gaya hai!\n\n$changelog\n\nApp use karne ke liye update karna zaroori hai."
+            textSize = 14f
+        }
+        val progressBar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            visibility = View.GONE
+        }
+        val statusView = TextView(activity).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            textSize = 12f
+            visibility = View.GONE
+        }
+        container.addView(msgView)
+        container.addView(progressBar)
+        container.addView(statusView)
+
+        val dialog = AlertDialog.Builder(activity)
+            .setTitle("Mandatory Update Required")
+            .setView(container)
+            .setCancelable(false)
+            .setPositiveButton("Update Now", null)
+            .create()
+
+        dialog.setCanceledOnTouchOutside(false)
+        dialog.setOnShowListener {
+            val btn = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            btn.setOnClickListener {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    !activity.packageManager.canRequestPackageInstalls()
+                ) {
+                    Toast.makeText(activity, "Allow 'Install Unknown Apps' then press Update again", Toast.LENGTH_LONG).show()
+                    val intent = Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${activity.packageName}")
+                    )
+                    activity.startActivity(intent)
+                    return@setOnClickListener
+                }
+
+                btn.isEnabled = false
+                progressBar.visibility = View.VISIBLE
+                statusView.visibility = View.VISIBLE
+                statusView.text = "Downloading update..."
+                downloadAndInstallApk(activity, apkUrl, progressBar, statusView, btn)
+            }
+        }
+
+        activeDialog = dialog
+        dialog.show()
+    }
+
+    private fun downloadAndInstallApk(
+        activity: Activity,
+        apkUrl: String,
+        progressBar: ProgressBar,
+        statusView: TextView,
+        btn: Button
+    ) {
+        executor.execute {
+            try {
+                val apkFile = File(activity.cacheDir, "update.apk")
+                if (apkFile.exists()) apkFile.delete()
+
+                val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = true
+                    connectTimeout = 15000
+                    readTimeout = 30000
+                }
+                val totalLen = conn.contentLengthLong
+                var downloaded = 0L
+
+                conn.inputStream.use { input ->
+                    FileOutputStream(apkFile).use { output ->
+                        val buf = ByteArray(8192)
+                        var read: Int
+                        while (input.read(buf).also { read = it } != -1) {
+                            output.write(buf, 0, read)
+                            downloaded += read
+                            if (totalLen > 0) {
+                                val pct = ((downloaded * 100) / totalLen).toInt().coerceIn(0, 100)
+                                mainHandler.post {
+                                    progressBar.progress = pct
+                                    statusView.text = "Downloading: $pct%"
+                                }
+                            }
+                        }
+                    }
+                }
+                conn.disconnect()
+
+                mainHandler.post {
+                    statusView.text = "Installing..."
+                    btn.isEnabled = true
+                    val apkUri = FileProvider.getUriForFile(
+                        activity,
+                        "${activity.packageName}.fileprovider",
+                        apkFile
+                    )
+                    val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(apkUri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    activity.startActivity(installIntent)
+                }
+            } catch (e: Exception) {
+                mainHandler.post {
+                    btn.isEnabled = true
+                    statusView.text = "Download failed: ${e.message}"
+                }
+            }
+        }
+    }
+}
 
 @OptIn(UnstableApi::class)
 class MainActivity : AppCompatActivity() {
