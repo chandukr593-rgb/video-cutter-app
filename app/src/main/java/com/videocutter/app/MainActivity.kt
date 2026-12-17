@@ -576,7 +576,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showQualityDialogAndDownload(url: String) {
-        val labels = arrayOf("1080p Full HD (Best)", "720p HD", "480p SD", "360p Low (Fast)")
+        val labels = arrayOf("1080p Full HD (Best)", "720p HD (Fast)", "480p SD (Faster)", "360p Low (Instant)")
         val heights = intArrayOf(1080, 720, 480, 360)
         AlertDialog.Builder(this)
             .setTitle("Quality Choose Karein (Turant App Mein Aayega)")
@@ -585,17 +585,23 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun runYtDlpAttempt(url: String, maxHeight: Int, label: String, outTemplate: String, client: String?) {
-        val formatSpec =
+    private fun runYtDlpAttempt(url: String, maxHeight: Int, label: String, outTemplate: String, extractorArgs: String?) {
+        val formatSpec = if (maxHeight <= 360) {
+            "best[ext=mp4][height<=360]/bestvideo[vcodec^=avc1][height<=360]+bestaudio[acodec^=mp4a]/best[height<=360]"
+        } else {
             "bestvideo[vcodec^=avc1][height<=$maxHeight]+bestaudio[acodec^=mp4a]/" +
                 "bestvideo[ext=mp4][height<=$maxHeight]+bestaudio[ext=m4a]/" +
                 "best[ext=mp4][height<=$maxHeight]/best[height<=$maxHeight]/best"
+        }
         val req = YoutubeDLRequest(url).apply {
             addOption("-f", formatSpec)
             addOption("--merge-output-format", "mp4")
-            addOption("-N", "4")
+            addOption("-N", "8")
             addOption("--no-playlist")
-            if (!client.isNullOrBlank()) addOption("--extractor-args", "youtube:player_client=$client")
+            addOption("--no-mtime")
+            addOption("--no-part")
+            addOption("--socket-timeout", "10")
+            if (!extractorArgs.isNullOrBlank()) addOption("--extractor-args", extractorArgs)
             addOption("-o", outTemplate)
         }
         YoutubeDL.getInstance().execute(req) { progress, eta, line ->
@@ -603,7 +609,7 @@ class MainActivity : AppCompatActivity() {
                 if (progress >= 0) {
                     ytProgressBar.isIndeterminate = false
                     ytProgressBar.progress = progress.toInt().coerceIn(0, 100)
-                    tvYtStatus.text = "Downloading ($label): ${progress.toInt()}% • ETA ${eta}s"
+                    tvYtStatus.text = "Fast Downloading ($label): ${progress.toInt()}% • ${eta}s"
                 } else if (!line.isNullOrBlank()) tvYtStatus.text = line.take(65)
             }
         }
@@ -613,7 +619,7 @@ class MainActivity : AppCompatActivity() {
         btnDownloadYt.isEnabled = false
         ytProgressLayout.visibility = View.VISIBLE
         ytProgressBar.isIndeterminate = true
-        tvYtStatus.text = "Fast downloading $qualityLabel..."
+        tvYtStatus.text = "Connecting fast ($qualityLabel)..."
 
         bgExecutor.execute {
             try {
@@ -621,14 +627,19 @@ class MainActivity : AppCompatActivity() {
                 val outDir = StorageHelper.getDownloadsDir(this)
                 val outTemplate = File(outDir, "yt_${maxHeight}p_${System.currentTimeMillis()}.%(ext)s").absolutePath
                 var lastErr: Exception? = null
-                val clients = listOf("android_vr,tv", "web_safari,mweb", null)
-                for ((idx, client) in clients.withIndex()) {
+                val argsList = listOf(
+                    "youtube:player_client=android_vr;player_skip=webpage,configs",
+                    "youtube:player_client=android_vr,tv",
+                    "youtube:player_client=web_safari,mweb",
+                    null
+                )
+                for ((idx, args) in argsList.withIndex()) {
                     try {
-                        if (idx == 1) {
+                        if (idx == 2) {
                             mainHandler.post { tvYtStatus.text = "Updating YouTube engine & retrying..." }
                             try { YoutubeDL.getInstance().updateYoutubeDL(applicationContext) } catch (_: Exception) {}
                         }
-                        runYtDlpAttempt(url, maxHeight, qualityLabel, outTemplate, client)
+                        runYtDlpAttempt(url, maxHeight, qualityLabel, outTemplate, args)
                         lastErr = null; break
                     } catch (e: Exception) { lastErr = e }
                 }
@@ -990,30 +1001,34 @@ class MainActivity : AppCompatActivity() {
 
         val vidVol = seekVideoVol.progress / 100f
         val audioProcs = if (abs(vidVol - 1.0f) > 0.01f) listOf<AudioProcessor>(VolumeAudioProcessor(vidVol)) else emptyList()
+        val videoEffects = buildVideoEffects()
         val editedVideo = EditedMediaItem.Builder(if (isBaseAlreadyCut) MediaItem.fromUri(uri) else buildClippedMediaItem(uri))
-            .setEffects(Effects(audioProcs, buildVideoEffects())).build()
+            .setEffects(Effects(audioProcs, videoEffects)).build()
 
         val draftFile = File(StorageHelper.getDraftsDir(this), "cut_${System.currentTimeMillis()}.mp4")
         val encoderFactory = DefaultEncoderFactory.Builder(this).setEnableFallback(true)
             .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(videoBitrate).build()).build()
 
-        val transformer = Transformer.Builder(this)
+        val tBuilder = Transformer.Builder(this)
             .setVideoMimeType(MimeTypes.VIDEO_H264)
             .setAudioMimeType(MimeTypes.AUDIO_AAC)
             .setEncoderFactory(encoderFactory)
-            .addListener(object : Transformer.Listener {
-                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                    stopProgressPolling()
-                    selectedRawFile?.delete(); selectedRawFile = null
-                    if (isBaseAlreadyCut && currentDraftFile != null && currentDraftFile != draftFile) currentDraftFile?.delete()
-                    currentDraftFile = draftFile; isBaseAlreadyCut = true
-                    onEditedDraftReady(draftFile)
-                }
-                override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
-                    stopProgressPolling(); draftFile.delete(); setExportUi(false)
-                    toast("Export Error: ${exportException.message}")
-                }
-            }).build()
+        if (videoEffects.isEmpty() && audioProcs.isEmpty() && musicUri == null) {
+            tBuilder.experimentalSetTrimOptimizationEnabled(true)
+        }
+        val transformer = tBuilder.addListener(object : Transformer.Listener {
+            override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                stopProgressPolling()
+                selectedRawFile?.delete(); selectedRawFile = null
+                if (isBaseAlreadyCut && currentDraftFile != null && currentDraftFile != draftFile) currentDraftFile?.delete()
+                currentDraftFile = draftFile; isBaseAlreadyCut = true
+                onEditedDraftReady(draftFile)
+            }
+            override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                stopProgressPolling(); draftFile.delete(); setExportUi(false)
+                toast("Export Error: ${exportException.message}")
+            }
+        }).build()
         activeTransformer = transformer
 
         val mUri = musicUri
