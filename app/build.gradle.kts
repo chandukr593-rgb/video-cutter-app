@@ -7,7 +7,7 @@ android {
     namespace = "com.videocutter.app"
     compileSdk = 34
 
-    val autoRunNum = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+    val autoRunNum = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
 
     defaultConfig {
         applicationId = "com.videocutter.app"
