@@ -1,0 +1,68 @@
+package com.videocutter.app
+
+import android.content.Context
+import java.io.File
+import java.util.Locale
+
+object StorageHelper {
+
+    fun getDownloadsDir(context: Context): File {
+        return File(context.filesDir, "yt_downloads").apply { if (!exists()) mkdirs() }
+    }
+
+    fun getDraftsDir(context: Context): File {
+        return File(context.filesDir, "cut_drafts").apply { if (!exists()) mkdirs() }
+    }
+
+    fun getStoredVideos(context: Context): List<File> {
+        val drafts = getDraftsDir(context).listFiles()?.filter { it.isFile && it.extension == "mp4" } ?: emptyList()
+        val downloads = getDownloadsDir(context).listFiles()?.filter { it.isFile && it.extension == "mp4" } ?: emptyList()
+        return (drafts + downloads).sortedByDescending { it.lastModified() }
+    }
+
+    fun getDirSizeBytes(dir: File): Long {
+        if (!dir.exists()) return 0L
+        var total = 0L
+        dir.listFiles()?.forEach { f ->
+            total += if (f.isDirectory) getDirSizeBytes(f) else f.length()
+        }
+        return total
+    }
+
+    fun getTotalAppMediaBytes(context: Context): Long {
+        return getDirSizeBytes(getDownloadsDir(context)) +
+            getDirSizeBytes(getDraftsDir(context)) +
+            getDirSizeBytes(context.cacheDir)
+    }
+
+    fun clearDownloads(context: Context): Long {
+        val freed = getDirSizeBytes(getDownloadsDir(context))
+        getDownloadsDir(context).listFiles()?.forEach { it.deleteRecursively() }
+        return freed
+    }
+
+    fun clearDrafts(context: Context): Long {
+        val freed = getDirSizeBytes(getDraftsDir(context))
+        getDraftsDir(context).listFiles()?.forEach { it.deleteRecursively() }
+        return freed
+    }
+
+    fun clearCache(context: Context): Long {
+        val freed = getDirSizeBytes(context.cacheDir)
+        context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+        return freed
+    }
+
+    fun clearEverything(context: Context): Long {
+        return clearDownloads(context) + clearDrafts(context) + clearCache(context)
+    }
+
+    fun formatBytes(bytes: Long): String {
+        val mb = bytes / (1024.0 * 1024.0)
+        return if (mb >= 1024.0) {
+            String.format(Locale.US, "%.2f GB", mb / 1024.0)
+        } else {
+            String.format(Locale.US, "%.1f MB", mb)
+        }
+    }
+}
