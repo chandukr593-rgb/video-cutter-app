@@ -69,7 +69,7 @@
         android:textColor="#94A3B8"
         android:textSize="11sp" />
 
-    <!-- PINNED LARGE LIVE PREVIEW (NO BLACK FLASH) -->
+    <!-- PINNED LARGE LIVE PREVIEW + HOLD COMPARE ICON -->
     <LinearLayout
         android:id="@+id/previewSection"
         android:layout_width="match_parent"
@@ -84,7 +84,7 @@
             android:id="@+id/tvCompareBadge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="SHOWING: EDITED (Live Adjust)"
+            android:text="SHOWING: EDITED (Tap=Pause • Hold=Before)"
             android:textColor="#22D3EE"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -99,16 +99,34 @@
             android:textSize="12sp"
             android:textStyle="bold" />
 
-        <androidx.media3.ui.PlayerView
-            android:id="@+id/playerView"
+        <FrameLayout
             android:layout_width="match_parent"
-            android:layout_height="290dp"
-            android:layout_marginTop="4dp"
-            android:background="#000000"
-            app:keep_content_on_player_reset="true"
-            app:resize_mode="fit"
-            app:shutter_background_color="#00000000"
-            app:use_controller="false" />
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp">
+
+            <androidx.media3.ui.PlayerView
+                android:id="@+id/playerView"
+                android:layout_width="match_parent"
+                android:layout_height="290dp"
+                android:background="#000000"
+                app:keep_content_on_player_reset="true"
+                app:resize_mode="fit"
+                app:shutter_background_color="#00000000"
+                app:surface_type="texture_view"
+                app:use_controller="false" />
+
+            <ImageButton
+                android:id="@+id/btnHoldCompareIcon"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:layout_gravity="top|end"
+                android:layout_margin="8dp"
+                android:background="#AA0F172A"
+                android:contentDescription="Hold for Before"
+                android:padding="8dp"
+                android:src="@android:drawable/ic_menu_view"
+                android:tint="#22D3EE" />
+        </FrameLayout>
 
         <TextView
             android:id="@+id/tvActiveAdjusts"
