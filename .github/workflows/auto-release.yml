@@ -39,21 +39,23 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.${{ github.run_number }}
+          tag_name: v1.$((100 + ${{ github.run_number }}))
           files: app-release.apk
 
       - name: Update version.json
         run: |
+          NEW_CODE=$((100 + ${{ github.run_number }}))
           cat <<EOF > version.json
           {
-            "versionCode": ${{ github.run_number }},
-            "versionName": "1.${{ github.run_number }}",
-            "apkUrl": "https://github.com/${{ github.repository }}/releases/download/v1.${{ github.run_number }}/app-release.apk",
-            "changelog": "New Auto-Update v1.${{ github.run_number }} ready!"
+            "versionCode": $NEW_CODE,
+            "versionName": "1.$NEW_CODE",
+            "apkUrl": "https://github.com/${{ github.repository }}/releases/download/v1.$NEW_CODE/app-release.apk",
+            "changelog": "New Auto-Update v1.$NEW_CODE ready!"
           }
           EOF
           git config user.name "github-actions"
           git config user.email "github-actions@github.com"
           git add version.json
-          git commit -m "Auto update version.json to ${{ github.run_number }}" || true
+          git commit -m "Auto update version.json to $NEW_CODE" || true
+          git pull --rebase origin main
           git push
