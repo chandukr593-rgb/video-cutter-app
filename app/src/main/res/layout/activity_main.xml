@@ -91,22 +91,14 @@
             android:orientation="vertical"
             android:padding="10dp">
 
-            <LinearLayout
+            <TextView
+                android:id="@+id/tvCompareBadge"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@+id/tvCompareBadge"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="EDITED • 1-Tap=Pause • 2-Tap=Time • Hold=Before"
-                    android:textColor="#22D3EE"
-                    android:textSize="10sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
+                android:text="EDITED • 1-Tap=Pause • 2-Tap=Time • Hold=Before"
+                android:textColor="#22D3EE"
+                android:textSize="10sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/tvDurationCompare"
@@ -134,7 +126,6 @@
                     app:surface_type="texture_view"
                     app:use_controller="false" />
 
-                <!-- HOLD FOR BEFORE ICON -->
                 <ImageButton
                     android:id="@+id/btnHoldCompareIcon"
                     android:layout_width="42dp"
@@ -147,7 +138,6 @@
                     android:src="@android:drawable/ic_menu_view"
                     android:tint="#22D3EE" />
 
-                <!-- TITLE & DESCRIPTION COPY ICON -->
                 <ImageButton
                     android:id="@+id/btnYtMetaIcon"
                     android:layout_width="42dp"
@@ -162,7 +152,6 @@
                     android:tint="#FACC15"
                     android:visibility="gone" />
 
-                <!-- DOUBLE-TAP AUTO-HIDE DURATION POPUP -->
                 <TextView
                     android:id="@+id/tvVideoTimePopup"
                     android:layout_width="wrap_content"
@@ -236,7 +225,7 @@
             android:orientation="vertical"
             android:padding="10dp">
 
-            <!-- YOUTUBE & IMPORT CARD -->
+            <!-- YOUTUBE & GALLERY CARD -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -255,7 +244,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="YouTube Video Link (Auto 5s Cut + 1080p)"
+                        android:text="YouTube Link Paste ya Share Karein (Auto Cut 5s)"
                         android:textColor="#F8FAFC"
                         android:textSize="14sp"
                         android:textStyle="bold" />
@@ -269,7 +258,7 @@
                         <EditText
                             android:id="@+id/etYoutubeUrl"
                             android:layout_width="0dp"
-                            android:layout_height="44dp"
+                            android:layout_height="46dp"
                             android:layout_weight="1"
                             android:background="#0B1120"
                             android:hint="Paste YouTube video link..."
@@ -283,25 +272,15 @@
                         <Button
                             android:id="@+id/btnPasteUrl"
                             android:layout_width="wrap_content"
-                            android:layout_height="44dp"
+                            android:layout_height="46dp"
                             android:layout_marginStart="6dp"
-                            android:backgroundTint="#1E293B"
+                            android:backgroundTint="#E11D48"
                             android:text="Paste"
-                            android:textColor="#38BDF8"
+                            android:textColor="#FFFFFF"
                             android:textSize="12sp"
+                            android:textStyle="bold"
                             app:cornerRadius="10dp" />
                     </LinearLayout>
-
-                    <Button
-                        android:id="@+id/btnDownloadYt"
-                        android:layout_width="match_parent"
-                        android:layout_height="46dp"
-                        android:layout_marginTop="8dp"
-                        android:backgroundTint="#E11D48"
-                        android:text="Get Video &amp; Auto Cut 5s (Up to 1080p)"
-                        android:textColor="#FFFFFF"
-                        android:textStyle="bold"
-                        app:cornerRadius="12dp" />
 
                     <LinearLayout
                         android:id="@+id/ytProgressLayout"
@@ -333,42 +312,24 @@
                             android:textStyle="bold" />
                     </LinearLayout>
 
-                    <LinearLayout
+                    <Button
+                        android:id="@+id/btnPickVideo"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:orientation="horizontal">
-
-                        <Button
-                            android:id="@+id/btnPickVideo"
-                            android:layout_width="0dp"
-                            android:layout_height="42dp"
-                            android:layout_weight="1"
-                            android:backgroundTint="#2563EB"
-                            android:text="Pick Gallery Video"
-                            android:textColor="#FFFFFF"
-                            android:textSize="12sp"
-                            app:cornerRadius="10dp" />
-
-                        <Button
-                            android:id="@+id/btnAppDrafts"
-                            android:layout_width="0dp"
-                            android:layout_height="42dp"
-                            android:layout_marginStart="8dp"
-                            android:layout_weight="1"
-                            android:backgroundTint="#0D9488"
-                            android:text="My App Videos"
-                            android:textColor="#FFFFFF"
-                            android:textSize="12sp"
-                            app:cornerRadius="10dp" />
-                    </LinearLayout>
+                        android:layout_height="44dp"
+                        android:layout_marginTop="10dp"
+                        android:backgroundTint="#2563EB"
+                        android:text="Pick Gallery Video"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp"
+                        android:textStyle="bold"
+                        app:cornerRadius="12dp" />
 
                     <TextView
                         android:id="@+id/tvVideoInfo"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="Koi video selected nahi hai"
+                        android:text="Link paste/share karein — kaam khud shuru ho jayega"
                         android:textColor="#94A3B8"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -426,7 +387,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Mere Saved Presets (Khud Banakar Save Karein):"
+                            android:text="Mere Saved Presets (Click karte hi Color + Volume apply hoga):"
                             android:textColor="#22D3EE"
                             android:textSize="12sp"
                             android:textStyle="bold" />
