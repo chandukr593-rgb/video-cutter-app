@@ -2,16 +2,10 @@ package com.videocutter.app
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.ContentValues
-import android.content.Context
-import android.content.Intent
+import android.content.*
 import android.content.pm.PackageManager
 import android.graphics.*
-import android.media.MediaMetadataRetriever
-import android.media.MediaPlayer
-import android.media.MediaScannerConnection
+import android.media.*
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.*
@@ -19,6 +13,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
 import android.widget.*
@@ -61,9 +56,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnPickVideo: Button; private lateinit var btnAppDrafts: Button; private lateinit var tvVideoInfo: TextView
     private lateinit var previewSection: LinearLayout; private lateinit var playerView: PlayerView
     private lateinit var btnHoldCompareIcon: ImageButton; private lateinit var btnYtMetaIcon: ImageButton
-    private lateinit var tvCompareBadge: TextView; private lateinit var tvDurationCompare: TextView
-    private lateinit var tvActiveAdjusts: TextView; private lateinit var btnPreviewPlay: Button; private lateinit var btnCompare: Button
-    private lateinit var tvFooterVersion: TextView
+    private lateinit var tvVideoTimePopup: TextView; private lateinit var tvCompareBadge: TextView
+    private lateinit var tvDurationCompare: TextView; private lateinit var tvActiveAdjusts: TextView
+    private lateinit var btnPreviewPlay: Button; private lateinit var btnCompare: Button; private lateinit var tvFooterVersion: TextView
 
     private lateinit var headerAdjust: LinearLayout; private lateinit var arrowAdjust: TextView; private lateinit var contentAdjust: LinearLayout
     private lateinit var spinnerPresets: Spinner; private lateinit var btnApplyPreset: Button; private lateinit var btnSavePreset: Button
@@ -90,12 +85,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var seekVideoVol: SeekBar; private lateinit var tvVideoVolVal: TextView
     private lateinit var seekMusicVol: SeekBar; private lateinit var tvMusicVolVal: TextView
 
-    private lateinit var btnExport: Button; private lateinit var btnCancelExport: Button
-    private lateinit var progressBar: ProgressBar; private lateinit var tvProgress: TextView; private lateinit var tvResultInfo: TextView
+    private lateinit var btnCancelExport: Button; private lateinit var progressBar: ProgressBar
+    private lateinit var tvProgress: TextView; private lateinit var tvResultInfo: TextView
     private lateinit var btnSaveToGallery: Button; private lateinit var btnShareVideo: Button
 
-    private var selectedVideoUri: Uri? = null; private var selectedRawFile: File? = null; private var currentDraftFile: File? = null
-    private var isBaseAlreadyCut = false; private var saveToGalleryAfterExport = false; private var lastAutoPromptedUrl = ""
+    private var selectedVideoUri: Uri? = null; private var currentDraftFile: File? = null
+    private var isBaseAlreadyCut = false; private var lastAutoPromptedUrl = ""
     private var currentYtTitle = ""; private var currentYtDesc = ""
     private var originalDurationMs = 0L; private var videoDurationMs = 0L
     private var videoWidth = 1080; private var videoHeight = 1920; private var videoBitrate = 8_000_000
@@ -105,8 +100,9 @@ class MainActivity : AppCompatActivity() {
     private var musicPreviewPlayer: MediaPlayer? = null; private var isCompareBefore = false; private var isHoldingVideoForBefore = false
     private var activeTransformer: Transformer? = null
     private val mainHandler = Handler(Looper.getMainLooper()); private val bgExecutor = Executors.newSingleThreadExecutor()
-    @Volatile private var ytEngineReady = false
+    @Volatile private var ytEngineReady = false; @Volatile private var smoothProgress = 0
     private var progressRunnable: Runnable? = null; private var previewRefreshRunnable: Runnable? = null
+    private var ytTickerRunnable: Runnable? = null; private var hideTimePopupRunnable: Runnable? = null
     private lateinit var presetManager: PresetManager; private var presetsList: List<AdjustPreset> = emptyList()
 
     private val textColorNames = arrayOf("White", "Yellow", "Red", "Cyan", "Green", "Black")
@@ -114,10 +110,10 @@ class MainActivity : AppCompatActivity() {
     private val posOptions = arrayOf("Bottom Center", "Top Center", "Center", "Top Left", "Top Right", "Bottom Left", "Bottom Right")
 
     private val pickVideoGalleryLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-        res.data?.data?.let { selectedRawFile = null; currentDraftFile = null; isBaseAlreadyCut = false; originalDurationMs = 0L; currentYtTitle = ""; currentYtDesc = ""; onVideoPicked(it) }
+        res.data?.data?.let { currentYtTitle = ""; currentYtDesc = ""; autoCut5sOnLoad(it, null, 0) }
     }
     private val pickVideoFallbackLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { selectedRawFile = null; currentDraftFile = null; isBaseAlreadyCut = false; originalDurationMs = 0L; currentYtTitle = ""; currentYtDesc = ""; onVideoPicked(it) }
+        uri?.let { currentYtTitle = ""; currentYtDesc = ""; autoCut5sOnLoad(it, null, 0) }
     }
     private val pickImageGalleryLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res -> res.data?.data?.let { onOverlayImagePicked(it) } }
     private val pickImageFallbackLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { onOverlayImagePicked(it) } }
@@ -148,9 +144,9 @@ class MainActivity : AppCompatActivity() {
         btnPickVideo = findViewById(R.id.btnPickVideo); btnAppDrafts = findViewById(R.id.btnAppDrafts); tvVideoInfo = findViewById(R.id.tvVideoInfo)
         previewSection = findViewById(R.id.previewSection); playerView = findViewById(R.id.playerView)
         btnHoldCompareIcon = findViewById(R.id.btnHoldCompareIcon); btnYtMetaIcon = findViewById(R.id.btnYtMetaIcon)
-        tvCompareBadge = findViewById(R.id.tvCompareBadge); tvDurationCompare = findViewById(R.id.tvDurationCompare)
-        tvActiveAdjusts = findViewById(R.id.tvActiveAdjusts); btnPreviewPlay = findViewById(R.id.btnPreviewPlay); btnCompare = findViewById(R.id.btnCompare)
-        tvFooterVersion = findViewById(R.id.tvFooterVersion)
+        tvVideoTimePopup = findViewById(R.id.tvVideoTimePopup); tvCompareBadge = findViewById(R.id.tvCompareBadge)
+        tvDurationCompare = findViewById(R.id.tvDurationCompare); tvActiveAdjusts = findViewById(R.id.tvActiveAdjusts)
+        btnPreviewPlay = findViewById(R.id.btnPreviewPlay); btnCompare = findViewById(R.id.btnCompare); tvFooterVersion = findViewById(R.id.tvFooterVersion)
         headerAdjust = findViewById(R.id.headerAdjust); arrowAdjust = findViewById(R.id.arrowAdjust); contentAdjust = findViewById(R.id.contentAdjust)
         spinnerPresets = findViewById(R.id.spinnerPresets); btnApplyPreset = findViewById(R.id.btnApplyPreset); btnSavePreset = findViewById(R.id.btnSavePreset)
         btnDeletePreset = findViewById(R.id.btnDeletePreset); btnResetAdjust = findViewById(R.id.btnResetAdjust)
@@ -173,8 +169,8 @@ class MainActivity : AppCompatActivity() {
         btnPickMusic = findViewById(R.id.btnPickMusic); btnClearMusic = findViewById(R.id.btnClearMusic); tvMusicName = findViewById(R.id.tvMusicName)
         seekVideoVol = findViewById(R.id.seekVideoVol); tvVideoVolVal = findViewById(R.id.tvVideoVolVal)
         seekMusicVol = findViewById(R.id.seekMusicVol); tvMusicVolVal = findViewById(R.id.tvMusicVolVal)
-        btnExport = findViewById(R.id.btnExport); btnCancelExport = findViewById(R.id.btnCancelExport)
-        progressBar = findViewById(R.id.progressBar); tvProgress = findViewById(R.id.tvProgress); tvResultInfo = findViewById(R.id.tvResultInfo)
+        btnCancelExport = findViewById(R.id.btnCancelExport); progressBar = findViewById(R.id.progressBar)
+        tvProgress = findViewById(R.id.tvProgress); tvResultInfo = findViewById(R.id.tvResultInfo)
         btnSaveToGallery = findViewById(R.id.btnSaveToGallery); btnShareVideo = findViewById(R.id.btnShareVideo)
     }
 
@@ -200,13 +196,32 @@ class MainActivity : AppCompatActivity() {
         }
         exoPlayer = player; playerView.useController = false; playerView.setKeepContentOnPlayerReset(true)
         playerView.setShutterBackgroundColor(Color.TRANSPARENT); playerView.player = player
-        playerView.setOnClickListener { if (!isHoldingVideoForBefore) exoPlayer?.let { if (it.isPlaying) it.pause() else it.play() } }
-        playerView.setOnLongClickListener { isHoldingVideoForBefore = true; setCompareState(true); true }
+
+        val gd = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent) = true
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                exoPlayer?.let { if (it.isPlaying) it.pause() else it.play() }
+                return true
+            }
+            override fun onDoubleTap(e: MotionEvent): Boolean { showTempVideoTimeOverlay(); return true }
+            override fun onLongPress(e: MotionEvent) { isHoldingVideoForBefore = true; setCompareState(true) }
+        })
         playerView.setOnTouchListener { _, ev ->
+            gd.onTouchEvent(ev)
             if ((ev.action == MotionEvent.ACTION_UP || ev.action == MotionEvent.ACTION_CANCEL) && isHoldingVideoForBefore) {
                 isHoldingVideoForBefore = false; setCompareState(false)
-            }; false
+            }; true
         }
+    }
+
+    private fun showTempVideoTimeOverlay() {
+        val p = exoPlayer ?: return
+        val cur = max(0L, p.currentPosition); val tot = max(videoDurationMs, p.duration.coerceAtLeast(0L))
+        tvVideoTimePopup.text = "${formatShortTime(cur)} / ${formatShortTime(tot)}\n(${String.format(Locale.US, "%.1fs", tot / 1000.0)} Cut Video)"
+        tvVideoTimePopup.visibility = View.VISIBLE
+        hideTimePopupRunnable?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable { tvVideoTimePopup.visibility = View.GONE }
+        hideTimePopupRunnable = r; mainHandler.postDelayed(r, 2500L)
     }
 
     private fun setCompareState(before: Boolean) {
@@ -261,9 +276,7 @@ class MainActivity : AppCompatActivity() {
     private fun handleIncomingShareIntent(intent: Intent?) {
         if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             val cleanUrl = extractYoutubeUrl(intent.getStringExtra(Intent.EXTRA_TEXT) ?: return)
-            if (cleanUrl.contains("youtube.com") || cleanUrl.contains("youtu.be")) {
-                lastAutoPromptedUrl = cleanUrl; etYoutubeUrl.setText(cleanUrl); showQualityDialogAndDownload(cleanUrl)
-            }
+            if (cleanUrl.contains("youtube.com") || cleanUrl.contains("youtu.be")) { lastAutoPromptedUrl = cleanUrl; etYoutubeUrl.setText(cleanUrl); showQualityDialogAndDownload(cleanUrl) }
         }
     }
 
@@ -284,35 +297,26 @@ class MainActivity : AppCompatActivity() {
         btnCleanStorage.setOnClickListener { showStorageCleanupDialog() }
         btnYtMetaIcon.setOnClickListener { showYtTitleDescDialog() }
         btnHoldCompareIcon.setOnTouchListener { _, ev ->
-            when (ev.action) {
-                MotionEvent.ACTION_DOWN -> { setCompareState(true); true }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { setCompareState(false); true }
-                else -> false
-            }
+            when (ev.action) { MotionEvent.ACTION_DOWN -> { setCompareState(true); true }; MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { setCompareState(false); true }; else -> false }
         }
-
         etYoutubeUrl.addTextChangedListener(object : TextWatcher {
             override fun afterTextChanged(s: Editable?) {
                 val u = extractYoutubeUrl(s?.toString() ?: return)
                 if ((u.contains("youtube.com/") || u.contains("youtu.be/")) && u != lastAutoPromptedUrl) { lastAutoPromptedUrl = u; showQualityDialogAndDownload(u) }
             }
-            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
-            override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}; override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
         })
-
         btnPasteUrl.setOnClickListener {
             val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val u = extractYoutubeUrl(cb.primaryClip?.getItemAt(0)?.text?.toString() ?: "")
             if (u.contains("youtube.com") || u.contains("youtu.be")) { lastAutoPromptedUrl = u; etYoutubeUrl.setText(u); showQualityDialogAndDownload(u) }
             else toast("Clipboard mein valid YouTube link nahi hai")
         }
-
         btnDownloadYt.setOnClickListener {
             val u = extractYoutubeUrl(etYoutubeUrl.text.toString())
             if (u.isEmpty() || (!u.contains("youtube.com") && !u.contains("youtu.be"))) { toast("Valid YouTube Link daalein!"); return@setOnClickListener }
             lastAutoPromptedUrl = u; showQualityDialogAndDownload(u)
         }
-
         btnPickVideo.setOnClickListener {
             try { pickVideoGalleryLauncher.launch(Intent(Intent.ACTION_PICK, MediaStore.Video.Media.EXTERNAL_CONTENT_URI).apply { type = "video/*" }) }
             catch (_: Exception) { pickVideoFallbackLauncher.launch(arrayOf("video/*")) }
@@ -320,15 +324,13 @@ class MainActivity : AppCompatActivity() {
         btnAppDrafts.setOnClickListener { showInAppVideosDialog() }
         btnPreviewPlay.setOnClickListener { exoPlayer?.let { if (it.isPlaying) it.pause() else it.play() } }
         btnCompare.setOnClickListener { setCompareState(!isCompareBefore) }
-
         btnApplyPreset.setOnClickListener {
             if (presetsList.isEmpty()) { toast("Pehle apna ek preset Save karein!"); return@setOnClickListener }
             val idx = spinnerPresets.selectedItemPosition; if (idx in presetsList.indices) { applyPreset(presetsList[idx]); toast("Applied: ${presetsList[idx].name}") }
         }
         btnSavePreset.setOnClickListener { showSavePresetDialog() }
         btnDeletePreset.setOnClickListener {
-            val idx = spinnerPresets.selectedItemPosition
-            if (idx in presetsList.indices) { presetManager.deleteCustomPreset(presetsList[idx].name); loadPresetsSpinner(); toast("Preset deleted") }
+            val idx = spinnerPresets.selectedItemPosition; if (idx in presetsList.indices) { presetManager.deleteCustomPreset(presetsList[idx].name); loadPresetsSpinner(); toast("Preset deleted") }
         }
         btnResetAdjust.setOnClickListener { resetAllAdjustments(); setCompareState(false) }
 
@@ -337,8 +339,7 @@ class MainActivity : AppCompatActivity() {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     onUpdate(p)
                     if (fromUser) {
-                        if (isCompareBefore) { isCompareBefore = false; updateCompareUi() }
-                        updateActiveAdjustsSummary()
+                        if (isCompareBefore) { isCompareBefore = false; updateCompareUi() }; updateActiveAdjustsSummary()
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) applyLiveColorPreview() else schedulePreviewRefresh(false)
                     }
                 }
@@ -365,8 +366,7 @@ class MainActivity : AppCompatActivity() {
         }
         etOverlayText.addTextChangedListener(object : TextWatcher {
             override fun afterTextChanged(s: Editable?) { schedulePreviewRefresh(false) }
-            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
-            override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}; override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
         })
         val itemSel = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) { schedulePreviewRefresh(false) }
@@ -377,7 +377,6 @@ class MainActivity : AppCompatActivity() {
         seekTextSize.setOnSeekBarChangeListener(onOverlaySeek { tvTextSizeVal.text = "Text Size: ${it + 16}" })
         seekOverlayScale.setOnSeekBarChangeListener(onOverlaySeek { tvOverlayScaleVal.text = "Image Overlay Size: ${it + 10}%" })
         seekOverlayAlpha.setOnSeekBarChangeListener(onOverlaySeek { tvOverlayAlphaVal.text = "Overlay Opacity: ${it + 10}%" })
-
         btnPickOverlayImg.setOnClickListener {
             try { pickImageGalleryLauncher.launch(Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI).apply { type = "image/*" }) }
             catch (_: Exception) { pickImageFallbackLauncher.launch(arrayOf("image/*")) }
@@ -385,22 +384,14 @@ class MainActivity : AppCompatActivity() {
         btnClearOverlayImg.setOnClickListener { overlayImgUri = null; tvOverlayImgName.text = "No image overlay selected"; schedulePreviewRefresh(true) }
         btnPickMusic.setOnClickListener { pickMusicLauncher.launch(arrayOf("audio/*")) }
         btnClearMusic.setOnClickListener { musicUri = null; tvMusicName.text = "No music selected"; releaseMusicPreview() }
-
         seekVideoVol.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) { tvVideoVolVal.text = "Original Video Volume (Boost up to 300%): $p%"; applyPreviewVolume(); updateActiveAdjustsSummary() }
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {}
+            override fun onStartTrackingTouch(sb: SeekBar?) {}; override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
         seekMusicVol.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) { tvMusicVolVal.text = "Music Volume: $p%"; val mv = (p / 100f).coerceAtMost(1f); if (!isCompareBefore) musicPreviewPlayer?.setVolume(mv, mv) }
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {}
+            override fun onStartTrackingTouch(sb: SeekBar?) {}; override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
-
-        btnExport.setOnClickListener {
-            if (selectedVideoUri == null) { toast("Pehle video select karein"); return@setOnClickListener }
-            saveToGalleryAfterExport = false; startExportToPrivateStorage()
-        }
         btnCancelExport.setOnClickListener { cancelExport() }
         btnSaveToGallery.setOnClickListener {
             if (selectedVideoUri == null && currentDraftFile == null) { toast("Pehle video select karein!"); return@setOnClickListener }
@@ -419,48 +410,52 @@ class MainActivity : AppCompatActivity() {
     private fun showYtTitleDescDialog() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(44, 24, 44, 16) }
         val lbl1 = TextView(this).apply { text = "1. VIDEO TITLE"; setTextColor(Color.parseColor("#22D3EE")); textSize = 12f; setTypeface(null, Typeface.BOLD) }
-        val tvT = TextView(this).apply {
-            text = currentYtTitle.ifBlank { "(No Title)" }; setTextColor(Color.WHITE); textSize = 14f
-            setBackgroundColor(Color.parseColor("#1E293B")); setPadding(20, 16, 20, 16)
-        }
-        val btnCT = Button(this).apply {
-            text = "Copy Title (1-Click)"; setBackgroundColor(Color.parseColor("#0284C7")); setTextColor(Color.WHITE)
-            setOnClickListener { copyTextToClipboard("YouTube Title", currentYtTitle); toast("Title Copied!") }
-        }
+        val tvT = TextView(this).apply { text = currentYtTitle.ifBlank { "(No Title)" }; setTextColor(Color.WHITE); textSize = 14f; setBackgroundColor(Color.parseColor("#1E293B")); setPadding(20, 16, 20, 16) }
+        val btnCT = Button(this).apply { text = "Copy Title (1-Click)"; setBackgroundColor(Color.parseColor("#0284C7")); setTextColor(Color.WHITE); setOnClickListener { copyTextToClipboard("YouTube Title", currentYtTitle); toast("Title Copied!") } }
         val lbl2 = TextView(this).apply { text = "\n2. VIDEO DESCRIPTION"; setTextColor(Color.parseColor("#FACC15")); textSize = 12f; setTypeface(null, Typeface.BOLD) }
-        val tvD = TextView(this).apply {
-            text = currentYtDesc.ifBlank { "(No Description)" }; setTextColor(Color.WHITE); textSize = 13f
-            setBackgroundColor(Color.parseColor("#1E293B")); setPadding(20, 16, 20, 16)
-        }
+        val tvD = TextView(this).apply { text = currentYtDesc.ifBlank { "(No Description)" }; setTextColor(Color.WHITE); textSize = 13f; setBackgroundColor(Color.parseColor("#1E293B")); setPadding(20, 16, 20, 16) }
         val scrollD = ScrollView(this).apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 380); addView(tvD) }
-        val btnCD = Button(this).apply {
-            text = "Copy Description (1-Click)"; setBackgroundColor(Color.parseColor("#16A34A")); setTextColor(Color.WHITE)
-            setOnClickListener { copyTextToClipboard("YouTube Description", currentYtDesc); toast("Description Copied!") }
-        }
+        val btnCD = Button(this).apply { text = "Copy Description (1-Click)"; setBackgroundColor(Color.parseColor("#16A34A")); setTextColor(Color.WHITE); setOnClickListener { copyTextToClipboard("YouTube Description", currentYtDesc); toast("Description Copied!") } }
         box.addView(lbl1); box.addView(tvT); box.addView(btnCT); box.addView(lbl2); box.addView(scrollD); box.addView(btnCD)
         AlertDialog.Builder(this).setTitle("Title & Description").setView(box).setNegativeButton("Close", null).show()
     }
 
     private fun copyTextToClipboard(label: String, text: String) {
-        val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cb.setPrimaryClip(ClipData.newPlainText(label, text))
+        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(label, text))
     }
 
     private fun onGallerySaveRequested() {
         val draft = currentDraftFile
         if (isBaseAlreadyCut && draft != null && draft.exists() && !hasPendingEdits()) saveFileToGallery(draft)
-        else { saveToGalleryAfterExport = true; startExportToPrivateStorage() }
+        else startExportWithEditsAndSaveToGallery()
     }
 
     private fun showQualityDialogAndDownload(url: String) {
         val labels = arrayOf("1080p Full HD (Best)", "720p HD (Fast)", "480p SD (Faster)", "360p Low (Instant)")
         val heights = intArrayOf(1080, 720, 480, 360)
-        AlertDialog.Builder(this).setTitle("Quality Choose Karein (Turant App Mein Aayega)")
-            .setItems(labels) { _, which -> startYouTubeDownloadFast(normalizeYoutubeUrl(url), heights[which], labels[which]) }
+        AlertDialog.Builder(this).setTitle("Quality Choose Karein (Auto Cut Hoga)")
+            .setItems(labels) { _, which -> startYouTubeDownloadFast(normalizeYoutubeUrl(url), heights[which]) }
             .setNegativeButton("Cancel", null).show()
     }
 
-    private fun runYtDlpAttempt(url: String, maxHeight: Int, label: String, outTemplate: String, extractorArgs: String?) {
+    private fun startSmoothLoadingTicker(maxTarget: Int, label: String) {
+        stopSmoothLoadingTicker()
+        val r = object : Runnable {
+            override fun run() {
+                if (smoothProgress < maxTarget) {
+                    smoothProgress++
+                    ytProgressBar.isIndeterminate = false; ytProgressBar.progress = smoothProgress
+                    tvYtStatus.text = "$label... $smoothProgress%"
+                }
+                mainHandler.postDelayed(this, 320)
+            }
+        }
+        ytTickerRunnable = r; mainHandler.post(r)
+    }
+
+    private fun stopSmoothLoadingTicker() { ytTickerRunnable?.let { mainHandler.removeCallbacks(it) }; ytTickerRunnable = null }
+
+    private fun runYtDlpAttempt(url: String, maxHeight: Int, outTemplate: String, extractorArgs: String?) {
         val formatSpec = if (maxHeight <= 360) "best[ext=mp4][height<=360]/bestvideo[vcodec^=avc1][height<=360]+bestaudio[acodec^=mp4a]/best[height<=360]"
         else "bestvideo[vcodec^=avc1][height<=$maxHeight]+bestaudio[acodec^=mp4a]/bestvideo[ext=mp4][height<=$maxHeight]+bestaudio[ext=m4a]/best[ext=mp4][height<=$maxHeight]/best[height<=$maxHeight]/best"
         val req = YoutubeDLRequest(url).apply {
@@ -468,16 +463,20 @@ class MainActivity : AppCompatActivity() {
             addOption("--no-playlist"); addOption("--no-mtime"); addOption("--no-part"); addOption("--socket-timeout", "10")
             if (!extractorArgs.isNullOrBlank()) addOption("--extractor-args", extractorArgs); addOption("-o", outTemplate)
         }
-        YoutubeDL.getInstance().execute(req) { progress, eta, line ->
-            mainHandler.post {
-                if (progress >= 0) { ytProgressBar.isIndeterminate = false; ytProgressBar.progress = progress.toInt().coerceIn(0, 100); tvYtStatus.text = "Fast Downloading ($label): ${progress.toInt()}% • ${eta}s" }
-                else if (!line.isNullOrBlank()) tvYtStatus.text = line.take(65)
+        YoutubeDL.getInstance().execute(req) { progress, _, _ ->
+            if (progress >= 0) {
+                val mapped = (15 + (progress * 0.65f)).toInt().coerceIn(smoothProgress, 80)
+                smoothProgress = mapped
+                mainHandler.post { stopSmoothLoadingTicker(); ytProgressBar.isIndeterminate = false; ytProgressBar.progress = mapped; tvYtStatus.text = "Downloading Video... $mapped%" }
             }
         }
     }
 
-    private fun startYouTubeDownloadFast(url: String, maxHeight: Int, qualityLabel: String) {
-        btnDownloadYt.isEnabled = false; ytProgressLayout.visibility = View.VISIBLE; ytProgressBar.isIndeterminate = true; tvYtStatus.text = "Connecting fast ($qualityLabel)..."
+    private fun startYouTubeDownloadFast(url: String, maxHeight: Int) {
+        btnDownloadYt.isEnabled = false; ytProgressLayout.visibility = View.VISIBLE; smoothProgress = 1
+        ytProgressBar.isIndeterminate = false; ytProgressBar.progress = 1
+        startSmoothLoadingTicker(14, "Loading Video")
+
         bgExecutor.execute {
             try {
                 ensureYouTubeEngineBlocking()
@@ -487,8 +486,8 @@ class MainActivity : AppCompatActivity() {
                 val argsList = listOf("youtube:player_client=android_vr;player_skip=webpage,configs", "youtube:player_client=android_vr,tv", "youtube:player_client=web_safari,mweb", null)
                 for ((idx, args) in argsList.withIndex()) {
                     try {
-                        if (idx == 2) { mainHandler.post { tvYtStatus.text = "Updating YouTube engine & retrying..." }; try { YoutubeDL.getInstance().updateYoutubeDL(applicationContext) } catch (_: Exception) {} }
-                        runYtDlpAttempt(url, maxHeight, qualityLabel, outTemplate, args); lastErr = null; break
+                        if (idx == 2) try { YoutubeDL.getInstance().updateYoutubeDL(applicationContext) } catch (_: Exception) {}
+                        runYtDlpAttempt(url, maxHeight, outTemplate, args); lastErr = null; break
                     } catch (e: Exception) { lastErr = e }
                 }
                 if (lastErr != null) throw lastErr
@@ -500,18 +499,69 @@ class MainActivity : AppCompatActivity() {
                     jf.delete()
                 }
                 mainHandler.post {
-                    btnDownloadYt.isEnabled = true; ytProgressLayout.visibility = View.GONE; updateStorageUi()
+                    stopSmoothLoadingTicker()
                     if (dlFile != null && dlFile.exists()) {
-                        selectedRawFile = dlFile; currentDraftFile = null; isBaseAlreadyCut = false; originalDurationMs = 0L
                         currentYtTitle = ytTitle; currentYtDesc = ytDesc
-                        if (ytTitle.isNotEmpty() || ytDesc.isNotEmpty()) StorageHelper.saveVideoMeta(this, dlFile.name, ytTitle, ytDesc)
-                        resetAllAdjustments(); onVideoPicked(Uri.fromFile(dlFile))
-                        btnSaveToGallery.visibility = View.VISIBLE; tvResultInfo.visibility = View.VISIBLE
-                        tvResultInfo.text = "Video + Title/Description aa gaya! Side icon dabakar copy karein"
-                    } else toast("Download failed — MP4 nahi mili")
+                        autoCut5sOnLoad(Uri.fromFile(dlFile), dlFile, 80)
+                    } else { btnDownloadYt.isEnabled = true; ytProgressLayout.visibility = View.GONE; toast("Download failed") }
                 }
-            } catch (e: Exception) { mainHandler.post { btnDownloadYt.isEnabled = true; ytProgressLayout.visibility = View.GONE; toast("YouTube Error: ${e.message}") } }
+            } catch (e: Exception) {
+                mainHandler.post { stopSmoothLoadingTicker(); btnDownloadYt.isEnabled = true; ytProgressLayout.visibility = View.GONE; toast("Error: ${e.message}") }
+            }
         }
+    }
+
+    private fun autoCut5sOnLoad(sourceUri: Uri, rawFileToDelete: File?, startPct: Int) {
+        val ret = MediaMetadataRetriever()
+        var dur = 0L; var br = 10_000_000
+        try {
+            ret.setDataSource(this, sourceUri)
+            dur = ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val obr = ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull() ?: 0
+            if (obr > 0) br = obr.coerceIn(4_000_000, 22_000_000)
+        } catch (_: Exception) {} finally { try { ret.release() } catch (_: Exception) {} }
+
+        if (dur <= EXACT_CUT_MS) {
+            rawFileToDelete?.delete(); btnDownloadYt.isEnabled = true; ytProgressLayout.visibility = View.GONE; toast("Video 5 seconds se chhota hai!"); return
+        }
+
+        originalDurationMs = dur
+        ytProgressLayout.visibility = View.VISIBLE; btnDownloadYt.isEnabled = false
+        ytProgressBar.isIndeterminate = false; ytProgressBar.progress = startPct; tvYtStatus.text = "Cutting 5s Video... $startPct%"
+
+        val cutFile = File(StorageHelper.getDraftsDir(this), "cut5s_${System.currentTimeMillis()}.mp4")
+        val encoderFactory = DefaultEncoderFactory.Builder(this).setEnableFallback(true).setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(br).build()).build()
+        val transformer = Transformer.Builder(this).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
+            .setEncoderFactory(encoderFactory).experimentalSetTrimOptimizationEnabled(true)
+            .addListener(object : Transformer.Listener {
+                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                    stopProgressPolling(); rawFileToDelete?.delete()
+                    ytProgressBar.progress = 100; tvYtStatus.text = "Ready! 100%"
+                    btnDownloadYt.isEnabled = true; ytProgressLayout.visibility = View.GONE
+                    if (currentYtTitle.isNotEmpty() || currentYtDesc.isNotEmpty()) StorageHelper.saveVideoMeta(this@MainActivity, cutFile.name, currentYtTitle, currentYtDesc)
+                    currentDraftFile = cutFile; isBaseAlreadyCut = true; resetAllAdjustments(); updateStorageUi()
+                    onVideoPicked(Uri.fromFile(cutFile))
+                }
+                override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                    stopProgressPolling(); cutFile.delete(); rawFileToDelete?.delete(); btnDownloadYt.isEnabled = true; ytProgressLayout.visibility = View.GONE
+                    toast("Cut error: ${exportException.message}")
+                }
+            }).build()
+        activeTransformer = transformer
+        transformer.start(EditedMediaItem.Builder(buildClippedMediaItem(sourceUri)).build(), cutFile.absolutePath)
+
+        val holder = ProgressHolder()
+        val r = object : Runnable {
+            override fun run() {
+                if (activeTransformer !== transformer) return
+                if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) {
+                    val p = (startPct + (holder.progress * ((100 - startPct) / 100f))).toInt().coerceIn(startPct, 99)
+                    ytProgressBar.progress = p; tvYtStatus.text = "Cutting 5s Video... $p%"
+                }
+                mainHandler.postDelayed(this, 180)
+            }
+        }
+        progressRunnable = r; mainHandler.postDelayed(r, 180)
     }
 
     private fun showInAppVideosDialog() {
@@ -524,16 +574,12 @@ class MainActivity : AppCompatActivity() {
                 when (act) {
                     0 -> {
                         val isDraft = chosen.parentFile?.name == "cut_drafts"; isBaseAlreadyCut = isDraft; originalDurationMs = 0L
-                        currentDraftFile = if (isDraft) chosen else null; selectedRawFile = if (isDraft) null else chosen
-                        val meta = StorageHelper.getVideoMeta(this, chosen.name)
-                        currentYtTitle = meta?.first ?: ""; currentYtDesc = meta?.second ?: ""
-                        onVideoPicked(Uri.fromFile(chosen)); btnSaveToGallery.visibility = View.VISIBLE; if (isDraft) btnShareVideo.visibility = View.VISIBLE
+                        currentDraftFile = if (isDraft) chosen else null
+                        val meta = StorageHelper.getVideoMeta(this, chosen.name); currentYtTitle = meta?.first ?: ""; currentYtDesc = meta?.second ?: ""
+                        if (isDraft) onVideoPicked(Uri.fromFile(chosen)) else autoCut5sOnLoad(Uri.fromFile(chosen), chosen, 0)
                     }
-                    1 -> {
-                        if (chosen.parentFile?.name == "cut_drafts") saveFileToGallery(chosen)
-                        else { isBaseAlreadyCut = false; originalDurationMs = 0L; selectedRawFile = chosen; onVideoPicked(Uri.fromFile(chosen)); saveToGalleryAfterExport = true; startExportToPrivateStorage() }
-                    }
-                    2 -> { chosen.delete(); if (currentDraftFile == chosen) currentDraftFile = null; if (selectedRawFile == chosen) selectedRawFile = null; updateStorageUi(); toast("Deleted!") }
+                    1 -> saveFileToGallery(chosen)
+                    2 -> { chosen.delete(); if (currentDraftFile == chosen) currentDraftFile = null; updateStorageUi(); toast("Deleted!") }
                 }
             }.show()
         }.setNegativeButton("Close", null).show()
@@ -544,15 +590,15 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this).setTitle("1-Tap Storage Khali Karein").setMessage("Total App Storage Used: ${StorageHelper.formatBytes(total)}")
             .setPositiveButton("Sab Khali Karein (${StorageHelper.formatBytes(total)})") { _, _ ->
                 val freed = StorageHelper.clearEverything(this)
-                currentDraftFile = null; selectedRawFile = null; selectedVideoUri = null; originalDurationMs = 0L; currentYtTitle = ""; currentYtDesc = ""
+                currentDraftFile = null; selectedVideoUri = null; originalDurationMs = 0L; currentYtTitle = ""; currentYtDesc = ""
                 previewSection.visibility = View.GONE; btnSaveToGallery.visibility = View.GONE; btnShareVideo.visibility = View.GONE; tvResultInfo.visibility = View.GONE
                 tvVideoInfo.text = "Storage bilkul khali ho gaya!"; updateStorageUi(); toast("${StorageHelper.formatBytes(freed)} space khali ho gaya!")
             }
-            .setNeutralButton("Sirf Cache + Raw YT") { _, _ -> val freed = StorageHelper.clearDownloads(this) + StorageHelper.clearCache(this); updateStorageUi(); toast("${StorageHelper.formatBytes(freed)} khali ho gaya!") }
+            .setNeutralButton("Sirf Cache + Temp") { _, _ -> val freed = StorageHelper.clearDownloads(this) + StorageHelper.clearCache(this); updateStorageUi(); toast("${StorageHelper.formatBytes(freed)} khali ho gaya!") }
             .setNegativeButton("Cancel", null).show()
     }
 
-    private fun updateStorageUi() { tvStorageInfo.text = "App Storage Used: ${StorageHelper.formatBytes(StorageHelper.getTotalAppMediaBytes(this))} (Tap Clean Space to empty)" }
+    private fun updateStorageUi() { tvStorageInfo.text = "Create By Chandu • ${StorageHelper.formatBytes(StorageHelper.getTotalAppMediaBytes(this))}" }
 
     private fun resetAllAdjustments() {
         seekBrightness.progress = 100; seekContrast.progress = 100; seekSaturation.progress = 100; seekLightness.progress = 100
@@ -601,10 +647,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun onOverlayImagePicked(uri: Uri) { overlayImgUri = uri; tvOverlayImgName.text = "Image: " + getDisplayName(uri); isCompareBefore = false; updateCompareUi(); schedulePreviewRefresh(true) }
     private fun adjustPlayerPreviewHeight() {
-        val dp = if (videoHeight > videoWidth) 320 else 210; val px = (dp * resources.displayMetrics.density).roundToInt()
+        val dp = if (videoHeight > videoWidth) 310 else 210; val px = (dp * resources.displayMetrics.density).roundToInt()
         if (playerView.layoutParams.height != px) { playerView.layoutParams.height = px; playerView.requestLayout() }
     }
     private fun formatSec(ms: Long) = String.format(Locale.US, "%.1fs (%02d:%02d)", ms / 1000.0, (ms / 1000L) / 60L, (ms / 1000L) % 60L)
+    private fun formatShortTime(ms: Long) = String.format(Locale.US, "%02d:%02d", (ms / 1000L) / 60L, (ms / 1000L) % 60L)
 
     private fun onVideoPicked(uri: Uri) {
         selectedVideoUri = uri; val ret = MediaMetadataRetriever()
@@ -618,27 +665,26 @@ class MainActivity : AppCompatActivity() {
             videoBitrate = if (br > 0) br.coerceIn(4_000_000, 22_000_000) else if (videoWidth * videoHeight >= 1920 * 1080) 10_000_000 else 6_000_000
         } catch (e: Exception) { toast("Video error: ${e.message}"); return } finally { try { ret.release() } catch (_: Exception) {} }
 
-        if (!isBaseAlreadyCut && videoDurationMs <= EXACT_CUT_MS) { tvVideoInfo.text = "Too short (${formatMs(videoDurationMs)}). Must be > 5.000s!"; previewSection.visibility = View.GONE; return }
-        val beforeMs = if (isBaseAlreadyCut) (if (originalDurationMs > 0L) originalDurationMs else videoDurationMs + EXACT_CUT_MS) else videoDurationMs.also { originalDurationMs = it }
-        val afterMs = if (isBaseAlreadyCut) videoDurationMs else max(0L, videoDurationMs - EXACT_CUT_MS)
-        val durSummary = "Before: ${formatSec(beforeMs)}  →  After 5s Cut: ${formatSec(afterMs)}"
+        val beforeMs = if (originalDurationMs > 0L) originalDurationMs else (videoDurationMs + EXACT_CUT_MS)
+        val durSummary = "Before: ${formatSec(beforeMs)}  →  After 5s Cut: ${formatSec(videoDurationMs)}"
         tvDurationCompare.text = durSummary; tvVideoInfo.text = "$durSummary (${videoWidth}x${videoHeight})"
         btnYtMetaIcon.visibility = if (currentYtTitle.isNotEmpty() || currentYtDesc.isNotEmpty()) View.VISIBLE else View.GONE
-        adjustPlayerPreviewHeight(); isCompareBefore = false; updateCompareUi(); previewSection.visibility = View.VISIBLE; btnSaveToGallery.visibility = View.VISIBLE; refreshPreview(true)
+        adjustPlayerPreviewHeight(); isCompareBefore = false; updateCompareUi(); previewSection.visibility = View.VISIBLE
+        btnSaveToGallery.visibility = View.VISIBLE; btnShareVideo.visibility = View.VISIBLE; refreshPreview(true)
     }
 
     private fun updateCompareUi() {
         if (isCompareBefore) {
-            tvCompareBadge.text = "SHOWING: ORIGINAL (Before)"; tvCompareBadge.setTextColor(Color.parseColor("#F59E0B")); btnCompare.text = "Show Edited (After)"
+            tvCompareBadge.text = "ORIGINAL (Before)"; tvCompareBadge.setTextColor(Color.parseColor("#F59E0B")); btnCompare.text = "Show Edited (After)"
             applyPreviewVolume(); musicPreviewPlayer?.pause()
         } else {
-            tvCompareBadge.text = "SHOWING: EDITED (Tap=Pause • Hold=Before)"; tvCompareBadge.setTextColor(Color.parseColor("#22D3EE")); btnCompare.text = "Show Original (Before)"
+            tvCompareBadge.text = "EDITED • 1-Tap=Pause • 2-Tap=Time • Hold=Before"; tvCompareBadge.setTextColor(Color.parseColor("#22D3EE")); btnCompare.text = "Show Original (Before)"
             applyPreviewVolume(); if (exoPlayer?.isPlaying == true) syncMusicPlayback(true)
         }
     }
 
     private fun schedulePreviewRefresh(immediate: Boolean) {
-        if (selectedVideoUri == null || (!isBaseAlreadyCut && videoDurationMs <= EXACT_CUT_MS)) return
+        if (selectedVideoUri == null) return
         previewRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
         val r = Runnable { refreshPreview(false) }; previewRefreshRunnable = r; mainHandler.postDelayed(r, if (immediate) 80L else 220L)
     }
@@ -648,7 +694,7 @@ class MainActivity : AppCompatActivity() {
         val pos = if (forceSeek) 0L else max(0L, p.currentPosition); val shouldPlay = if (forceSeek) true else p.isPlaying
         p.stop()
         val fx = if (isCompareBefore) emptyList() else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) buildOverlayOnlyEffects() else buildVideoEffects()
-        p.setVideoEffects(fx); p.setMediaItem(if (isBaseAlreadyCut) MediaItem.fromUri(uri) else buildClippedMediaItem(uri))
+        p.setVideoEffects(fx); p.setMediaItem(MediaItem.fromUri(uri))
         p.seekTo(pos); p.prepare(); applyPreviewVolume(); p.playWhenReady = shouldPlay
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) applyLiveColorPreview()
     }
@@ -713,31 +759,26 @@ class MainActivity : AppCompatActivity() {
         return Pair(x.coerceIn(0f, max(0f, cw - w)), y.coerceIn(0f, max(0f, ch - h)))
     }
 
-    private fun startExportToPrivateStorage() {
+    private fun startExportWithEditsAndSaveToGallery() {
         val uri = selectedVideoUri ?: return; exoPlayer?.pause(); syncMusicPlayback(false); setExportUi(true)
-        tvProgress.text = "Fast Cutting 5s & Saving..."; progressBar.progress = 2
+        tvProgress.text = "Applying Edits & Saving..."; progressBar.progress = 2
         val vidVol = seekVideoVol.progress / 100f
         val audioProcs = if (abs(vidVol - 1.0f) > 0.01f) listOf<AudioProcessor>(VolumeAudioProcessor(vidVol)) else emptyList()
-        val videoEffects = buildVideoEffects()
-        val editedVideo = EditedMediaItem.Builder(if (isBaseAlreadyCut) MediaItem.fromUri(uri) else buildClippedMediaItem(uri)).setEffects(Effects(audioProcs, videoEffects)).build()
-        val draftFile = File(StorageHelper.getDraftsDir(this), "cut_${System.currentTimeMillis()}.mp4")
+        val editedVideo = EditedMediaItem.Builder(MediaItem.fromUri(uri)).setEffects(Effects(audioProcs, buildVideoEffects())).build()
+        val outFile = File(StorageHelper.getDraftsDir(this), "edited_${System.currentTimeMillis()}.mp4")
         val encoderFactory = DefaultEncoderFactory.Builder(this).setEnableFallback(true).setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(videoBitrate).build()).build()
-        val tBuilder = Transformer.Builder(this).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC).setEncoderFactory(encoderFactory)
-        if (videoEffects.isEmpty() && audioProcs.isEmpty() && musicUri == null) tBuilder.experimentalSetTrimOptimizationEnabled(true)
-        val transformer = tBuilder.addListener(object : Transformer.Listener {
-            override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                stopProgressPolling(); selectedRawFile?.delete(); selectedRawFile = null
-                if (isBaseAlreadyCut && currentDraftFile != null && currentDraftFile != draftFile) currentDraftFile?.delete()
-                if (currentYtTitle.isNotEmpty() || currentYtDesc.isNotEmpty()) StorageHelper.saveVideoMeta(this@MainActivity, draftFile.name, currentYtTitle, currentYtDesc)
-                currentDraftFile = draftFile; isBaseAlreadyCut = true; onEditedDraftReady(draftFile)
-            }
-            override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) { stopProgressPolling(); draftFile.delete(); setExportUi(false); toast("Export Error: ${exportException.message}") }
-        }).build()
+        val transformer = Transformer.Builder(this).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC).setEncoderFactory(encoderFactory)
+            .addListener(object : Transformer.Listener {
+                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                    stopProgressPolling(); if (currentDraftFile != null && currentDraftFile != outFile) currentDraftFile?.delete()
+                    currentDraftFile = outFile; setExportUi(false); resetAllAdjustments(); updateStorageUi(); saveFileToGallery(outFile)
+                }
+                override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) { stopProgressPolling(); outFile.delete(); setExportUi(false); toast("Export Error: ${exportException.message}") }
+            }).build()
         activeTransformer = transformer
         val mUri = musicUri
         if (mUri != null) {
-            val dur = if (isBaseAlreadyCut) max(1000L, videoDurationMs) else max(1000L, videoDurationMs - EXACT_CUT_MS)
-            val mDur = getDurationMs(mUri); val musVol = seekMusicVol.progress / 100f; val items = mutableListOf<EditedMediaItem>()
+            val dur = max(1000L, videoDurationMs); val mDur = getDurationMs(mUri); val musVol = seekMusicVol.progress / 100f; val items = mutableListOf<EditedMediaItem>()
             if (mDur > 0L) {
                 var cov = 0L
                 while (cov < dur) {
@@ -746,18 +787,10 @@ class MainActivity : AppCompatActivity() {
                     items.add(EditedMediaItem.Builder(ib.build()).setEffects(Effects(listOf(VolumeAudioProcessor(musVol)), emptyList())).build()); cov += min(mDur, rem)
                 }
             }
-            if (items.isNotEmpty()) transformer.start(Composition.Builder(listOf(EditedMediaItemSequence(editedVideo), EditedMediaItemSequence(items))).build(), draftFile.absolutePath)
-            else transformer.start(editedVideo, draftFile.absolutePath)
-        } else transformer.start(editedVideo, draftFile.absolutePath)
+            if (items.isNotEmpty()) transformer.start(Composition.Builder(listOf(EditedMediaItemSequence(editedVideo), EditedMediaItemSequence(items))).build(), outFile.absolutePath)
+            else transformer.start(editedVideo, outFile.absolutePath)
+        } else transformer.start(editedVideo, outFile.absolutePath)
         startProgressPolling(transformer)
-    }
-
-    private fun onEditedDraftReady(draftFile: File) {
-        updateStorageUi(); setExportUi(false); progressBar.visibility = View.VISIBLE; progressBar.progress = 100
-        tvProgress.visibility = View.VISIBLE; tvResultInfo.visibility = View.VISIBLE; btnSaveToGallery.visibility = View.VISIBLE; btnShareVideo.visibility = View.VISIBLE
-        resetAllAdjustments(); onVideoPicked(Uri.fromFile(draftFile))
-        if (saveToGalleryAfterExport) { saveToGalleryAfterExport = false; saveFileToGallery(draftFile) }
-        else { tvProgress.text = "App ke andar Save ho gaya! (Gallery mein ABHI SAVE NAHI hua)"; tvResultInfo.text = "Final Size: ${StorageHelper.formatBytes(draftFile.length())}"; toast("App mein save ho gaya!") }
     }
 
     private fun saveFileToGallery(file: File) {
@@ -776,11 +809,12 @@ class MainActivity : AppCompatActivity() {
                 val dest = File(dir, outName); FileInputStream(file).use { inp -> FileOutputStream(dest).use { inp.copyTo(it) } }
                 MediaScannerConnection.scanFile(this, arrayOf(dest.absolutePath), arrayOf("video/mp4"), null)
             }
+            progressBar.visibility = View.VISIBLE; progressBar.progress = 100; tvProgress.visibility = View.VISIBLE
             tvProgress.text = "Saved to Gallery -> Movies/VideoCutter!"
             AlertDialog.Builder(this).setTitle("Gallery Mein Save Ho Gaya!").setMessage("Video Movies/VideoCutter mein save ho chuka hai.\n\nKya app ka internal storage abhi khali karein?")
                 .setPositiveButton("Haan, Space Khali Karein") { _, _ ->
                     val freed = StorageHelper.clearEverything(this)
-                    currentDraftFile = null; selectedRawFile = null; selectedVideoUri = null; originalDurationMs = 0L; currentYtTitle = ""; currentYtDesc = ""
+                    currentDraftFile = null; selectedVideoUri = null; originalDurationMs = 0L; currentYtTitle = ""; currentYtDesc = ""
                     previewSection.visibility = View.GONE; btnSaveToGallery.visibility = View.GONE; btnShareVideo.visibility = View.GONE
                     updateStorageUi(); toast("${StorageHelper.formatBytes(freed)} khali ho gaya!")
                 }.setNegativeButton("Nahi, App Mein Rakhein", null).show()
@@ -792,7 +826,7 @@ class MainActivity : AppCompatActivity() {
         val r = object : Runnable {
             override fun run() {
                 if (activeTransformer !== transformer) return
-                if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) { val pct = holder.progress.coerceIn(0, 99); progressBar.progress = pct; tvProgress.text = "Fast Cutting & Saving... $pct%" }
+                if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) { val pct = holder.progress.coerceIn(0, 99); progressBar.progress = pct; tvProgress.text = "Applying Edits & Saving... $pct%" }
                 mainHandler.postDelayed(this, 200)
             }
         }
@@ -802,7 +836,7 @@ class MainActivity : AppCompatActivity() {
     private fun stopProgressPolling() { progressRunnable?.let { mainHandler.removeCallbacks(it) }; progressRunnable = null; activeTransformer = null }
     private fun cancelExport() { stopProgressPolling(); try { activeTransformer?.cancel() } catch (_: Exception) {}; setExportUi(false); toast("Cancelled") }
     private fun setExportUi(running: Boolean) {
-        btnExport.isEnabled = !running; btnPickVideo.isEnabled = !running; btnDownloadYt.isEnabled = !running; btnSaveToGallery.isEnabled = !running
+        btnPickVideo.isEnabled = !running; btnDownloadYt.isEnabled = !running; btnSaveToGallery.isEnabled = !running
         btnCancelExport.visibility = if (running) View.VISIBLE else View.GONE; progressBar.visibility = if (running) View.VISIBLE else View.GONE; tvProgress.visibility = if (running) View.VISIBLE else View.GONE
     }
     private fun getDurationMs(uri: Uri): Long {
@@ -814,12 +848,11 @@ class MainActivity : AppCompatActivity() {
         contentResolver.query(uri, null, null, null, null)?.use { c -> val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME); if (idx >= 0 && c.moveToFirst()) return c.getString(idx) ?: "file" }
         return uri.lastPathSegment ?: "file"
     }
-    private fun formatMs(ms: Long) = String.format(Locale.US, "%02d:%02d.%03d", (ms / 1000L) / 60L, (ms / 1000L) % 60L, ms % 1000L)
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
     override fun onPause() { super.onPause(); exoPlayer?.pause(); syncMusicPlayback(false) }
     override fun onDestroy() {
-        super.onDestroy(); stopProgressPolling(); previewRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
-        try { activeTransformer?.cancel() } catch (_: Exception) {}; try { loudnessEnhancer?.release() } catch (_: Exception) {}
+        super.onDestroy(); stopProgressPolling(); stopSmoothLoadingTicker(); previewRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
+        hideTimePopupRunnable?.let { mainHandler.removeCallbacks(it) }; try { activeTransformer?.cancel() } catch (_: Exception) {}; try { loudnessEnhancer?.release() } catch (_: Exception) {}
         exoPlayer?.release(); exoPlayer = null; releaseMusicPreview(); bgExecutor.shutdownNow()
     }
 
