@@ -294,19 +294,35 @@
                         android:textStyle="bold"
                         app:cornerRadius="12dp" />
 
-                    <TextView
-                        android:id="@+id/tvFetchingQualities"
+                    <!-- CYAN ANIMATED QUALITY CHECK LOADING -->
+                    <LinearLayout
+                        android:id="@+id/qualLoadingBox"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="10dp"
                         android:background="#0B1120"
-                        android:gravity="center"
+                        android:orientation="vertical"
                         android:padding="10dp"
-                        android:text="Checking all video qualities..."
-                        android:textColor="#FACC15"
-                        android:textSize="13sp"
-                        android:textStyle="bold"
-                        android:visibility="gone" />
+                        android:visibility="gone">
+
+                        <ProgressBar
+                            style="?android:attr/progressBarStyleHorizontal"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:indeterminate="true"
+                            android:indeterminateTint="#22D3EE" />
+
+                        <TextView
+                            android:id="@+id/tvFetchingQualities"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:gravity="center"
+                            android:text="Loading Qualities..."
+                            android:textColor="#22D3EE"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
 
                     <LinearLayout
                         android:id="@+id/ytProgressLayout"
