@@ -116,6 +116,26 @@ object StorageHelper {
     fun getDownloadsDir(c: Context) = File(c.filesDir, "yt_downloads").apply { if (!exists()) mkdirs() }
     fun getDraftsDir(c: Context) = File(c.filesDir, "cut_drafts").apply { if (!exists()) mkdirs() }
 
+    fun saveVideoMeta(c: Context, fileName: String, title: String, desc: String) {
+        val obj = JSONObject().apply {
+            put("title", title)
+            put("desc", desc)
+        }
+        c.getSharedPreferences("yt_video_meta", Context.MODE_PRIVATE)
+            .edit().putString(fileName, obj.toString()).apply()
+    }
+
+    fun getVideoMeta(c: Context, fileName: String): Pair<String, String>? {
+        val raw = c.getSharedPreferences("yt_video_meta", Context.MODE_PRIVATE)
+            .getString(fileName, null) ?: return null
+        return try {
+            val obj = JSONObject(raw)
+            Pair(obj.optString("title", ""), obj.optString("desc", ""))
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun getStoredVideos(c: Context): List<File> {
         val drafts = getDraftsDir(c).listFiles()?.filter { it.isFile && it.extension == "mp4" } ?: emptyList()
         val downloads = getDownloadsDir(c).listFiles()?.filter { it.isFile && it.extension == "mp4" } ?: emptyList()
@@ -147,6 +167,7 @@ object StorageHelper {
     fun clearEverything(c: Context): Long {
         val d = getDirSizeBytes(getDraftsDir(c))
         getDraftsDir(c).listFiles()?.forEach { it.deleteRecursively() }
+        c.getSharedPreferences("yt_video_meta", Context.MODE_PRIVATE).edit().clear().apply()
         return clearDownloads(c) + d + clearCache(c)
     }
 
