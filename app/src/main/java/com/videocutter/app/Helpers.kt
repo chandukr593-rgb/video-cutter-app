@@ -47,7 +47,9 @@ data class AdjustPreset(
     val highlights: Int,
     val warmth: Int,
     val tint: Int,
-    val hue: Int
+    val hue: Int,
+    val videoVolume: Int = 100,
+    val musicVolume: Int = 80
 )
 
 class PresetManager(context: Context) {
@@ -70,7 +72,9 @@ class PresetManager(context: Context) {
                         o.optInt("highlights", 50),
                         o.optInt("warmth", 50),
                         o.optInt("tint", 50),
-                        o.optInt("hue", 180)
+                        o.optInt("hue", 180),
+                        o.optInt("videoVolume", 100),
+                        o.optInt("musicVolume", 80)
                     )
                 )
             }
@@ -106,6 +110,8 @@ class PresetManager(context: Context) {
                 put("warmth", p.warmth)
                 put("tint", p.tint)
                 put("hue", p.hue)
+                put("videoVolume", p.videoVolume)
+                put("musicVolume", p.musicVolume)
             })
         }
         prefs.edit().putString("custom_presets", arr.toString()).apply()
@@ -134,12 +140,6 @@ object StorageHelper {
         } catch (_: Exception) {
             null
         }
-    }
-
-    fun getStoredVideos(c: Context): List<File> {
-        val drafts = getDraftsDir(c).listFiles()?.filter { it.isFile && it.extension == "mp4" } ?: emptyList()
-        val downloads = getDownloadsDir(c).listFiles()?.filter { it.isFile && it.extension == "mp4" } ?: emptyList()
-        return (drafts + downloads).sortedByDescending { it.lastModified() }
     }
 
     fun getDirSizeBytes(dir: File): Long {
