@@ -274,13 +274,39 @@
                             android:layout_width="wrap_content"
                             android:layout_height="46dp"
                             android:layout_marginStart="6dp"
-                            android:backgroundTint="#E11D48"
+                            android:backgroundTint="#1E293B"
                             android:text="Paste"
-                            android:textColor="#FFFFFF"
+                            android:textColor="#38BDF8"
                             android:textSize="12sp"
                             android:textStyle="bold"
                             app:cornerRadius="10dp" />
                     </LinearLayout>
+
+                    <Button
+                        android:id="@+id/btnNextYt"
+                        android:layout_width="match_parent"
+                        android:layout_height="46dp"
+                        android:layout_marginTop="8dp"
+                        android:backgroundTint="#E11D48"
+                        android:text="Next  →"
+                        android:textColor="#FFFFFF"
+                        android:textSize="14sp"
+                        android:textStyle="bold"
+                        app:cornerRadius="12dp" />
+
+                    <TextView
+                        android:id="@+id/tvFetchingQualities"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="#0B1120"
+                        android:gravity="center"
+                        android:padding="10dp"
+                        android:text="Checking all video qualities..."
+                        android:textColor="#FACC15"
+                        android:textSize="13sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
 
                     <LinearLayout
                         android:id="@+id/ytProgressLayout"
@@ -306,7 +332,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
                             android:gravity="center"
-                            android:text="Loading Video... 1%"
+                            android:text="Downloading... 1%"
                             android:textColor="#22D3EE"
                             android:textSize="13sp"
                             android:textStyle="bold" />
@@ -329,7 +355,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="Link paste/share karein — kaam khud shuru ho jayega"
+                        android:text="Manual link daal kar Next dabayein (ya YouTube se Share karein)"
                         android:textColor="#94A3B8"
                         android:textSize="12sp" />
                 </LinearLayout>
