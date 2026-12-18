@@ -6,6 +6,10 @@ on:
     paths-ignore:
       - "version.json"
 
+concurrency:
+  group: build-main
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
@@ -55,6 +59,8 @@ jobs:
 
       - name: Update version.json
         run: |
+          git fetch origin main
+          git reset --hard origin/main
           NEW_CODE=${{ steps.ver.outputs.code }}
           cat <<EOF > version.json
           {
@@ -68,5 +74,4 @@ jobs:
           git config user.email "github-actions@github.com"
           git add version.json
           git commit -m "Auto update version.json to $NEW_CODE" || true
-          git pull --rebase origin main
           git push
