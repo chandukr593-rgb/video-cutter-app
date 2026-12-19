@@ -27,6 +27,9 @@ android {
         targetSdk = 34
         versionCode = autoRunNum
         versionName = "1.$autoRunNum"
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     buildFeatures {
