@@ -19,6 +19,8 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -123,23 +125,13 @@ object StorageHelper {
     fun getDraftsDir(c: Context) = File(c.filesDir, "cut_drafts").apply { if (!exists()) mkdirs() }
 
     fun saveVideoMeta(c: Context, fileName: String, title: String, desc: String) {
-        val obj = JSONObject().apply {
-            put("title", title)
-            put("desc", desc)
-        }
-        c.getSharedPreferences("yt_video_meta", Context.MODE_PRIVATE)
-            .edit().putString(fileName, obj.toString()).apply()
+        val obj = JSONObject().apply { put("title", title); put("desc", desc) }
+        c.getSharedPreferences("yt_video_meta", Context.MODE_PRIVATE).edit().putString(fileName, obj.toString()).apply()
     }
 
     fun getVideoMeta(c: Context, fileName: String): Pair<String, String>? {
-        val raw = c.getSharedPreferences("yt_video_meta", Context.MODE_PRIVATE)
-            .getString(fileName, null) ?: return null
-        return try {
-            val obj = JSONObject(raw)
-            Pair(obj.optString("title", ""), obj.optString("desc", ""))
-        } catch (_: Exception) {
-            null
-        }
+        val raw = c.getSharedPreferences("yt_video_meta", Context.MODE_PRIVATE).getString(fileName, null) ?: return null
+        return try { val obj = JSONObject(raw); Pair(obj.optString("title", ""), obj.optString("desc", "")) } catch (_: Exception) { null }
     }
 
     fun getDirSizeBytes(dir: File): Long {
@@ -188,8 +180,7 @@ object UpdateManager {
         executor.execute {
             try {
                 val conn = (URL("${AppConfig.getVersionJsonUrl()}?t=${System.currentTimeMillis()}").openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 8000
-                    readTimeout = 8000
+                    connectTimeout = 8000; readTimeout = 8000
                 }
                 if (conn.responseCode != 200) return@execute
                 val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
@@ -236,14 +227,11 @@ object UpdateManager {
                     return@setOnClickListener
                 }
                 btn.isEnabled = false
-                bar.visibility = View.VISIBLE
-                st.visibility = View.VISIBLE
-                st.text = "Downloading update..."
+                bar.visibility = View.VISIBLE; st.visibility = View.VISIBLE; st.text = "Fast downloading..."
                 downloadAndInstallApk(activity, apkUrl, bar, st, btn)
             }
         }
-        activeDialog = dialog
-        dialog.show()
+        activeDialog = dialog; dialog.show()
     }
 
     private fun downloadAndInstallApk(activity: Activity, apkUrl: String, bar: ProgressBar, st: TextView, btn: Button) {
@@ -255,19 +243,23 @@ object UpdateManager {
                     instanceFollowRedirects = true; connectTimeout = 15000; readTimeout = 30000
                 }
                 val totalLen = conn.contentLengthLong
-                var downloaded = 0L
-                conn.inputStream.use { input ->
-                    FileOutputStream(apkFile).use { output ->
-                        val buf = ByteArray(8192)
+                var downloaded = 0L; var lastPct = -1
+                BufferedInputStream(conn.inputStream, 65536).use { input ->
+                    BufferedOutputStream(FileOutputStream(apkFile), 65536).use { output ->
+                        val buf = ByteArray(65536)
                         var read: Int
                         while (input.read(buf).also { read = it } != -1) {
                             output.write(buf, 0, read)
                             downloaded += read
                             if (totalLen > 0) {
                                 val pct = ((downloaded * 100) / totalLen).toInt().coerceIn(0, 100)
-                                mainHandler.post { bar.progress = pct; st.text = "Downloading: $pct%" }
+                                if (pct != lastPct) {
+                                    lastPct = pct
+                                    mainHandler.post { bar.progress = pct; st.text = "Downloading: $pct%" }
+                                }
                             }
                         }
+                        output.flush()
                     }
                 }
                 conn.disconnect()
