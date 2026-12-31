@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.*
 import android.content.pm.PackageManager
 import android.graphics.*
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
 import android.media.*
 import android.media.audiofx.LoudnessEnhancer
@@ -13,17 +14,21 @@ import android.os.*
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.text.Editable
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextWatcher
+import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.media3.common.*
@@ -81,8 +86,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var headerOverlay: LinearLayout; private lateinit var arrowOverlay: TextView; private lateinit var contentOverlay: LinearLayout
     private lateinit var etOverlayText: EditText; private lateinit var spinnerTextColor: Spinner
-    private lateinit var seekTextSize: SeekBar; private lateinit var tvTextSizeVal: TextView; private lateinit var switchTextBg: SwitchCompat
-    private lateinit var btnPickOverlayImg: Button; private lateinit var btnPickOverlayVid: Button; private lateinit var btnClearOverlayMedia: Button
+    private lateinit var seekTextSize: SeekBar; private lateinit var tvTextSizeVal: TextView
     private lateinit var tvOverlayMediaName: TextView; private lateinit var tvOverlayVolVal: TextView; private lateinit var seekOverlayVideoVol: SeekBar
     private lateinit var btnModeMove: Button; private lateinit var btnModeSize: Button
     private lateinit var tvOverlayTransformInfo: TextView; private lateinit var overlayTouchPad: FrameLayout; private lateinit var tvTouchPadHint: TextView
@@ -94,6 +98,16 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var btnCancelExport: Button; private lateinit var progressBar: ProgressBar; private lateinit var tvProgress: TextView
     private lateinit var btnSaveToGallery: Button; private lateinit var btnShareVideo: Button
+
+    // Dynamic / Enhanced UI Controls
+    private var btnPickOverlayMedia: Button? = null
+    private var seekTextStroke: SeekBar? = null; private var tvTextStrokeVal: TextView? = null
+    private var spinnerStrokeColor: Spinner? = null
+    private var seekTextAlpha: SeekBar? = null; private var tvTextAlphaVal: TextView? = null
+    private var alightRulerView: AlightRulerView? = null
+    private var textStrokeWidthPx = 4f
+    private var textStrokeColorIdx = 0
+    private var textOpacityPct = 100
 
     private var selectedVideoUri: Uri? = null; private var currentProjectPath = ""; private var lastExportedGalleryFile: File? = null
     private var loadedYoutubeUrl = ""; private var isBusyYouTube = false; private var ignoreNextPresetSelect = true
@@ -114,14 +128,25 @@ class MainActivity : AppCompatActivity() {
 
     private val textColorNames = arrayOf("White", "Yellow", "Red", "Cyan", "Green", "Black")
     private val textColorValues = intArrayOf(Color.WHITE, Color.YELLOW, Color.parseColor("#FF4444"), Color.CYAN, Color.parseColor("#22C55E"), Color.BLACK)
+    private val strokeColorNames = arrayOf("Black", "White", "Yellow", "Red", "Cyan", "Green")
+    private val strokeColorValues = intArrayOf(Color.BLACK, Color.WHITE, Color.YELLOW, Color.parseColor("#FF4444"), Color.CYAN, Color.parseColor("#22C55E"))
 
     private val pickVideoGalleryLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res -> res.data?.data?.let { startGalleryService(it) } }
     private val pickVideoFallbackLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { startGalleryService(it) } }
-    private val pickImageLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { setOverlayImage(it) } }
-    private val pickOverlayVidLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { setOverlayVideo(it) } }
+    private val pickOverlayMediaLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let {
+            val mime = contentResolver.getType(it) ?: ""
+            if (mime.startsWith("video/")) setOverlayVideo(it) else setOverlayImage(it)
+        }
+    }
     private val pickMusicLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { musicUri = it; tvMusicName.text = "Music: " + getDisplayName(it); prepareMusicPreview(it) } }
     private val storagePermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) startFinalExportToGallery() else toast("Storage permission chahiye") }
     private val notifPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+    private fun <T : View> findByName(name: String): T? {
+        val id = resources.getIdentifier(name, "id", packageName)
+        return if (id != 0) findViewById<T>(id) else null
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -131,7 +156,7 @@ class MainActivity : AppCompatActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
-            presetManager = PresetManager(this); bindViews()
+            presetManager = PresetManager(this); bindViews(); setupEnhancedUi()
             tvFooterVersion.text = "Create By Chandu • v${BuildConfig.VERSION_NAME}"
             setupSpinners(); loadPresetsSpinner(); initPlayers()
             bgExecutor.execute {
@@ -143,7 +168,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 } catch (_: Exception) {}
             }
-            setupListeners(); updateStorageUi(); updateNextButtonState(); refreshProjectsTab()
+            setupListeners(); updateStorageUi(); updateNextButtonState(); refreshProjectsTab(); updateTransformModeUi()
             val openPath = intent?.getStringExtra("open_project_path") ?: ProjectStore.getLastProjectPath(this)
             if (!openPath.isNullOrEmpty()) loadProjectByPath(openPath)
         } catch (e: Exception) {
@@ -211,8 +236,7 @@ class MainActivity : AppCompatActivity() {
         seekHue = findViewById(R.id.seekHue); tvHueVal = findViewById(R.id.tvHueVal)
         headerOverlay = findViewById(R.id.headerOverlay); arrowOverlay = findViewById(R.id.arrowOverlay); contentOverlay = findViewById(R.id.contentOverlay)
         etOverlayText = findViewById(R.id.etOverlayText); spinnerTextColor = findViewById(R.id.spinnerTextColor)
-        seekTextSize = findViewById(R.id.seekTextSize); tvTextSizeVal = findViewById(R.id.tvTextSizeVal); switchTextBg = findViewById(R.id.switchTextBg)
-        btnPickOverlayImg = findViewById(R.id.btnPickOverlayImg); btnPickOverlayVid = findViewById(R.id.btnPickOverlayVid); btnClearOverlayMedia = findViewById(R.id.btnClearOverlayMedia)
+        seekTextSize = findViewById(R.id.seekTextSize); tvTextSizeVal = findViewById(R.id.tvTextSizeVal)
         tvOverlayMediaName = findViewById(R.id.tvOverlayMediaName); tvOverlayVolVal = findViewById(R.id.tvOverlayVolVal); seekOverlayVideoVol = findViewById(R.id.seekOverlayVideoVol)
         btnModeMove = findViewById(R.id.btnModeMove); btnModeSize = findViewById(R.id.btnModeSize)
         tvOverlayTransformInfo = findViewById(R.id.tvOverlayTransformInfo); overlayTouchPad = findViewById(R.id.overlayTouchPad); tvTouchPadHint = findViewById(R.id.tvTouchPadHint)
@@ -222,6 +246,144 @@ class MainActivity : AppCompatActivity() {
         seekVideoVol = findViewById(R.id.seekVideoVol); tvVideoVolVal = findViewById(R.id.tvVideoVolVal); seekMusicVol = findViewById(R.id.seekMusicVol); tvMusicVolVal = findViewById(R.id.tvMusicVolVal)
         btnCancelExport = findViewById(R.id.btnCancelExport); progressBar = findViewById(R.id.progressBar); tvProgress = findViewById(R.id.tvProgress)
         btnSaveToGallery = findViewById(R.id.btnSaveToGallery); btnShareVideo = findViewById(R.id.btnShareVideo)
+    }
+
+    private fun firstTitleView(header: LinearLayout, arrow: View): TextView? {
+        for (i in 0 until header.childCount) {
+            val v = header.getChildAt(i)
+            if (v is TextView && v !== arrow) return v
+        }
+        return null
+    }
+
+    private fun detach(v: View?) { (v?.parent as? ViewGroup)?.removeView(v) }
+
+    private fun makeSubTabButton(title: String, active: Boolean): Button = Button(this).apply {
+        text = title; textSize = 12f; setTypeface(null, Typeface.BOLD)
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (40 * resources.displayMetrics.density).roundToInt()).apply { topMargin = 12 }
+        setBackgroundColor(Color.parseColor(if (active) "#0284C7" else "#1E293B"))
+        setTextColor(Color.parseColor(if (active) "#FFFFFF" else "#CBD5E1"))
+    }
+
+    private fun setupEnhancedUi() {
+        // 1. Color Adjust & Presets heading with styled '&' logo badge
+        firstTitleView(headerAdjust, arrowAdjust)?.let { tv ->
+            val sb = SpannableStringBuilder("Color Adjust  &  Presets")
+            val ampIdx = sb.indexOf("&")
+            if (ampIdx >= 0) {
+                sb.setSpan(BackgroundColorSpan(Color.parseColor("#0284C7")), ampIdx, ampIdx + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.setSpan(ForegroundColorSpan(Color.WHITE), ampIdx, ampIdx + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            tv.text = sb
+        }
+
+        // 2. Text & Overlay heading
+        firstTitleView(headerOverlay, arrowOverlay)?.text = "Text & Overlay"
+
+        // Hide Text Background toggle switch (box stays ALWAYS ON)
+        findByName<View>("switchTextBg")?.visibility = View.GONE
+
+        // Single Photo / Video picker button
+        btnPickOverlayMedia = findByName<Button>("btnPickOverlayMedia")
+        if (btnPickOverlayMedia == null) {
+            val oldImg = findByName<Button>("btnPickOverlayImg")
+            findByName<Button>("btnPickOverlayVid")?.visibility = View.GONE
+            findByName<Button>("btnClearOverlayMedia")?.visibility = View.GONE
+            if (oldImg != null) {
+                oldImg.text = "Pick Photo / Video"
+                oldImg.setBackgroundColor(Color.parseColor("#0284C7"))
+                btnPickOverlayMedia = oldImg
+            }
+        } else {
+            btnPickOverlayMedia?.text = "Pick Photo / Video"
+        }
+
+        // Add Alight Motion tick ruler inside overlayTouchPad
+        alightRulerView = AlightRulerView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            visibility = View.GONE
+        }
+        overlayTouchPad.addView(alightRulerView, 0)
+
+        // Check if XML already has sub-tabs or needs clean programmatic sub-sections (Overlay open, Text closed)
+        val xmlSubOv = findByName<View>("contentSubOverlay")
+        val xmlSubTxt = findByName<View>("contentSubText")
+        if (xmlSubOv == null || xmlSubTxt == null) {
+            val pickRow = btnPickOverlayMedia?.parent as? View
+            val modeRow = btnModeMove.parent as? View
+            listOfNotNull(
+                pickRow, tvOverlayMediaName, tvOverlayVolVal, seekOverlayVideoVol,
+                modeRow, tvOverlayTransformInfo, overlayTouchPad, tvOverlayAlphaVal, seekOverlayAlpha,
+                etOverlayText, spinnerTextColor, tvTextSizeVal, seekTextSize
+            ).forEach { detach(it) }
+            contentOverlay.removeAllViews()
+
+            val btnOvTab = makeSubTabButton("▼  Overlay", true)
+            val ovBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.VISIBLE; setPadding(0, 8, 0, 4) }
+            listOfNotNull(pickRow, tvOverlayMediaName, tvOverlayVolVal, seekOverlayVideoVol, modeRow, tvOverlayTransformInfo, overlayTouchPad, tvOverlayAlphaVal, seekOverlayAlpha).forEach { ovBox.addView(it) }
+
+            val btnTxtTab = makeSubTabButton("▶  Text", false)
+            val txtBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; setPadding(0, 8, 0, 4) }
+            txtBox.addView(etOverlayText); txtBox.addView(spinnerTextColor); txtBox.addView(tvTextSizeVal); txtBox.addView(seekTextSize)
+
+            // Add Text Stroke (Size + Color) & Text Opacity inside Text section
+            val tvStrk = TextView(this).apply { text = "Text Stroke: 4"; setTextColor(Color.parseColor("#E2E8F0")); textSize = 12f; setPadding(0, 10, 0, 2) }
+            val sbStrk = SeekBar(this).apply { max = 20; progress = 4 }
+            val spStrkCol = Spinner(this).apply {
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (38 * resources.displayMetrics.density).roundToInt()).apply { topMargin = 4 }
+            }
+            val tvTxtAlp = TextView(this).apply { text = "Text Opacity: 100%"; setTextColor(Color.parseColor("#E2E8F0")); textSize = 12f; setPadding(0, 10, 0, 2) }
+            val sbTxtAlp = SeekBar(this).apply { max = 90; progress = 90 }
+            txtBox.addView(tvStrk); txtBox.addView(sbStrk); txtBox.addView(spStrkCol); txtBox.addView(tvTxtAlp); txtBox.addView(sbTxtAlp)
+            tvTextStrokeVal = tvStrk; seekTextStroke = sbStrk; spinnerStrokeColor = spStrkCol
+            tvTextAlphaVal = tvTxtAlp; seekTextAlpha = sbTxtAlp
+
+            btnOvTab.setOnClickListener {
+                ovBox.visibility = View.VISIBLE; txtBox.visibility = View.GONE
+                btnOvTab.text = "▼  Overlay"; btnOvTab.setBackgroundColor(Color.parseColor("#0284C7")); btnOvTab.setTextColor(Color.WHITE)
+                btnTxtTab.text = "▶  Text"; btnTxtTab.setBackgroundColor(Color.parseColor("#1E293B")); btnTxtTab.setTextColor(Color.parseColor("#CBD5E1"))
+            }
+            btnTxtTab.setOnClickListener {
+                ovBox.visibility = View.GONE; txtBox.visibility = View.VISIBLE
+                btnTxtTab.text = "▼  Text"; btnTxtTab.setBackgroundColor(Color.parseColor("#0284C7")); btnTxtTab.setTextColor(Color.WHITE)
+                btnOvTab.text = "▶  Overlay"; btnOvTab.setBackgroundColor(Color.parseColor("#1E293B")); btnOvTab.setTextColor(Color.parseColor("#CBD5E1"))
+            }
+            contentOverlay.addView(btnOvTab); contentOverlay.addView(ovBox)
+            contentOverlay.addView(btnTxtTab); contentOverlay.addView(txtBox)
+        } else {
+            seekTextStroke = findByName("seekTextStroke"); tvTextStrokeVal = findByName("tvTextStrokeVal")
+            spinnerStrokeColor = findByName("spinnerStrokeColor")
+            seekTextAlpha = findByName("seekTextAlpha"); tvTextAlphaVal = findByName("tvTextAlphaVal")
+        }
+
+        // 3. Sound & Background Music 2 options
+        firstTitleView(headerMusic, arrowMusic)?.text = "Sound & Background Music"
+        if (findByName<View>("contentSubSound") == null) {
+            val musRow = btnPickMusic.parent as? View
+            listOfNotNull(tvVideoVolVal, seekVideoVol, musRow, tvMusicName, tvMusicVolVal, seekMusicVol).forEach { detach(it) }
+            contentMusic.removeAllViews()
+
+            val btnSndTab = makeSubTabButton("▼  Sound", true)
+            val sndBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.VISIBLE; setPadding(0, 8, 0, 4) }
+            sndBox.addView(tvVideoVolVal); sndBox.addView(seekVideoVol)
+
+            val btnMusTab = makeSubTabButton("▶  Background Music", false)
+            val musBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; setPadding(0, 8, 0, 4) }
+            listOfNotNull(musRow, tvMusicName, tvMusicVolVal, seekMusicVol).forEach { musBox.addView(it) }
+
+            btnSndTab.setOnClickListener {
+                sndBox.visibility = View.VISIBLE; musBox.visibility = View.GONE
+                btnSndTab.text = "▼  Sound"; btnSndTab.setBackgroundColor(Color.parseColor("#0284C7")); btnSndTab.setTextColor(Color.WHITE)
+                btnMusTab.text = "▶  Background Music"; btnMusTab.setBackgroundColor(Color.parseColor("#1E293B")); btnMusTab.setTextColor(Color.parseColor("#CBD5E1"))
+            }
+            btnMusTab.setOnClickListener {
+                sndBox.visibility = View.GONE; musBox.visibility = View.VISIBLE
+                btnMusTab.text = "▼  Background Music"; btnMusTab.setBackgroundColor(Color.parseColor("#0284C7")); btnMusTab.setTextColor(Color.WHITE)
+                btnSndTab.text = "▶  Sound"; btnSndTab.setBackgroundColor(Color.parseColor("#1E293B")); btnSndTab.setTextColor(Color.parseColor("#CBD5E1"))
+            }
+            contentMusic.addView(btnSndTab); contentMusic.addView(sndBox)
+            contentMusic.addView(btnMusTab); contentMusic.addView(musBox)
+        }
     }
 
     private fun switchTab(editTab: Boolean) {
@@ -290,7 +452,10 @@ class MainActivity : AppCompatActivity() {
         updateNextButtonState(); onVideoPicked(Uri.fromFile(f))
     }
 
-    private fun setupSpinners() { spinnerTextColor.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, textColorNames) }
+    private fun setupSpinners() {
+        spinnerTextColor.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, textColorNames)
+        spinnerStrokeColor?.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, strokeColorNames.map { "Stroke: $it" })
+    }
     private fun loadPresetsSpinner() {
         ignoreNextPresetSelect = true; presetsList = presetManager.getCustomPresets()
         spinnerPresets.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, if (presetsList.isEmpty()) listOf("Abhi koi saved preset nahi hai") else presetsList.map { it.name })
@@ -482,36 +647,41 @@ class MainActivity : AppCompatActivity() {
         seekTint.setOnSeekBarChangeListener(onColorSeek { tvTintVal.text = "Tint: ${it - 50}" })
         seekHue.setOnSeekBarChangeListener(onColorSeek { tvHueVal.text = "Hue: ${it - 180}°" })
 
-        // ALIGHT MOTION MOVE & RESIZE PAD
+        // ALIGHT MOTION MOVE & RULER RESIZE PAD (Scroll-locked so page never scrolls up/down)
         btnModeMove.setOnClickListener { isMoveMode = true; updateTransformModeUi() }
         btnModeSize.setOnClickListener { isMoveMode = false; updateTransformModeUi() }
         var lastPadX = 0f; var lastPadY = 0f
         overlayTouchPad.setOnTouchListener { v, ev ->
-            when (ev.action) {
-                MotionEvent.ACTION_DOWN -> { lastPadX = ev.x; lastPadY = ev.y; true }
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { v.parent?.requestDisallowInterceptTouchEvent(true); lastPadX = ev.x; lastPadY = ev.y; true }
                 MotionEvent.ACTION_MOVE -> {
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
                     val dx = ev.x - lastPadX; val dy = ev.y - lastPadY; lastPadX = ev.x; lastPadY = ev.y
                     if (isMoveMode) {
                         overlayNormX = (overlayNormX + dx / max(100f, v.width.toFloat())).coerceIn(0.05f, 0.95f)
                         overlayNormY = (overlayNormY + dy / max(100f, v.height.toFloat())).coerceIn(0.05f, 0.95f)
                     } else {
-                        overlayScale = (overlayScale + dx / max(120f, v.width.toFloat())).coerceIn(0.10f, 0.95f)
+                        overlayScale = (overlayScale + dx / max(140f, v.width.toFloat())).coerceIn(0.10f, 0.95f)
+                        alightRulerView?.setScaleValue(overlayScale)
                     }
                     syncOverlayLayer(false); true
                 }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { v.parent?.requestDisallowInterceptTouchEvent(false); true }
                 else -> true
             }
         }
         var lastOvX = 0f; var lastOvY = 0f
-        overlayLayerBox.setOnTouchListener { _, ev ->
-            when (ev.action) {
-                MotionEvent.ACTION_DOWN -> { lastOvX = ev.rawX; lastOvY = ev.rawY; true }
+        overlayLayerBox.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { v.parent?.requestDisallowInterceptTouchEvent(true); lastOvX = ev.rawX; lastOvY = ev.rawY; true }
                 MotionEvent.ACTION_MOVE -> {
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
                     val dx = ev.rawX - lastOvX; val dy = ev.rawY - lastOvY; lastOvX = ev.rawX; lastOvY = ev.rawY
                     overlayNormX = (overlayNormX + dx / max(100f, previewStage.width.toFloat())).coerceIn(0.05f, 0.95f)
                     overlayNormY = (overlayNormY + dy / max(100f, previewStage.height.toFloat())).coerceIn(0.05f, 0.95f)
                     syncOverlayLayer(false); true
                 }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { v.parent?.requestDisallowInterceptTouchEvent(false); true }
                 else -> true
             }
         }
@@ -525,9 +695,20 @@ class MainActivity : AppCompatActivity() {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) { syncOverlayLayer(true) }
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
-        switchTextBg.setOnCheckedChangeListener { _, _ -> syncOverlayLayer(true) }
         seekTextSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) { tvTextSizeVal.text = "Text Size: ${p + 16}"; syncOverlayLayer(false) }
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) { tvTextSizeVal.text = "Text Size: ${p + 16}"; syncOverlayLayer(true) }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}; override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+        seekTextStroke?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) { textStrokeWidthPx = p.toFloat(); tvTextStrokeVal?.text = "Text Stroke: $p"; syncOverlayLayer(true) }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}; override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+        spinnerStrokeColor?.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) { textStrokeColorIdx = pos; syncOverlayLayer(true) }
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+        seekTextAlpha?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) { textOpacityPct = p + 10; tvTextAlphaVal?.text = "Text Opacity: $textOpacityPct%"; syncOverlayLayer(true) }
             override fun onStartTrackingTouch(sb: SeekBar?) {}; override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
         seekOverlayAlpha.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -539,9 +720,7 @@ class MainActivity : AppCompatActivity() {
             override fun onStartTrackingTouch(sb: SeekBar?) {}; override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
 
-        btnPickOverlayImg.setOnClickListener { pickImageLauncher.launch(arrayOf("image/*")) }
-        btnPickOverlayVid.setOnClickListener { pickOverlayVidLauncher.launch(arrayOf("video/*")) }
-        btnClearOverlayMedia.setOnClickListener { clearOverlayMedia() }
+        btnPickOverlayMedia?.setOnClickListener { pickOverlayMediaLauncher.launch(arrayOf("image/*", "video/*")) }
 
         btnPickMusic.setOnClickListener { pickMusicLauncher.launch(arrayOf("audio/*")) }
         btnClearMusic.setOnClickListener { musicUri = null; tvMusicName.text = "No music selected"; releaseMusicPreview() }
@@ -575,7 +754,11 @@ class MainActivity : AppCompatActivity() {
         btnModeMove.setTextColor(Color.parseColor(if (isMoveMode) "#000000" else "#FFFFFF"))
         btnModeSize.setBackgroundColor(Color.parseColor(if (!isMoveMode) "#22D3EE" else "#334155"))
         btnModeSize.setTextColor(Color.parseColor(if (!isMoveMode) "#000000" else "#FFFFFF"))
-        tvTouchPadHint.text = if (isMoveMode) "Swipe here to move layer (X / Y)" else "Swipe Left / Right to resize (Size)"
+        btnModeSize.text = "⤢ Size"
+        alightRulerView?.visibility = if (isMoveMode) View.GONE else View.VISIBLE
+        alightRulerView?.setScaleValue(overlayScale)
+        tvTouchPadHint.visibility = if (isMoveMode) View.VISIBLE else View.GONE
+        tvTouchPadHint.text = "Swipe here to move layer (X / Y)"
     }
 
     private fun setOverlayImage(uri: Uri) {
@@ -601,12 +784,30 @@ class MainActivity : AppCompatActivity() {
         syncOverlayLayer(true)
     }
 
-    private fun clearOverlayMedia() {
-        overlayImgUri = null; overlayVidUri = null; overlayVidDurMs = 0L
-        overlayExoPlayer?.stop(); overlayPlayerView.visibility = View.GONE; overlayImageView.visibility = View.GONE
-        tvOverlayVolVal.visibility = View.GONE; seekOverlayVideoVol.visibility = View.GONE
-        tvOverlayMediaName.text = "No image/video overlay selected"
-        syncOverlayLayer(true)
+    private fun renderTextStickerBitmap(text: String, textSizePx: Float, alphaInt: Int): Bitmap {
+        val strokePx = textStrokeWidthPx * (textSizePx / 28f)
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = textColorValues[spinnerTextColor.selectedItemPosition]; textSize = textSizePx
+            typeface = Typeface.DEFAULT_BOLD; alpha = alphaInt
+        }
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = strokeColorValues[textStrokeColorIdx.coerceIn(strokeColorValues.indices)]
+            textSize = textSizePx; typeface = Typeface.DEFAULT_BOLD; alpha = alphaInt
+            style = Paint.Style.STROKE; strokeWidth = strokePx; strokeJoin = Paint.Join.ROUND
+        }
+        val lines = text.split("\n"); var maxW = 10f; lines.forEach { maxW = max(maxW, fillPaint.measureText(it)) }
+        val padX = textSizePx * 0.48f + strokePx; val padY = textSizePx * 0.32f + strokePx
+        val bw = (maxW + padX * 2f).roundToInt().coerceAtLeast(16)
+        val bh = (fillPaint.fontSpacing * lines.size + padY * 2f).roundToInt().coerceAtLeast(16)
+        val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888); val c = Canvas(bmp)
+        c.drawRoundRect(RectF(0f, 0f, bw.toFloat(), bh.toFloat()), 16f, 16f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; alpha = (alphaInt * 0.65f).roundToInt() })
+        var curY = padY - fillPaint.ascent()
+        lines.forEach {
+            if (strokePx > 0.2f) c.drawText(it, padX, curY, strokePaint)
+            c.drawText(it, padX, curY, fillPaint)
+            curY += fillPaint.fontSpacing
+        }
+        return bmp
     }
 
     private fun syncOverlayLayer(updateContent: Boolean) {
@@ -615,19 +816,18 @@ class MainActivity : AppCompatActivity() {
         tvOverlayTransformInfo.text = "X: ${(overlayNormX * 100).roundToInt()}%  •  Y: ${(overlayNormY * 100).roundToInt()}%  •  Size: ${(overlayScale * 100).roundToInt()}%"
         if (isCompareBefore || !hasAny) { overlayLayerBox.visibility = View.GONE; return }
         overlayLayerBox.visibility = View.VISIBLE
-        overlayLayerBox.alpha = ((seekOverlayAlpha.progress + 10) / 100f).coerceIn(0.1f, 1f)
+        val mediaAlpha = ((seekOverlayAlpha.progress + 10) / 100f).coerceIn(0.1f, 1f)
+        overlayImageView.alpha = mediaAlpha; overlayPlayerView.alpha = mediaAlpha; overlayLayerBox.alpha = 1f
 
         if (updateContent) {
             if (text.isNotEmpty()) {
-                overlayTextView.visibility = View.VISIBLE; overlayTextView.text = text
-                overlayTextView.setTextColor(textColorValues[spinnerTextColor.selectedItemPosition])
-                overlayTextView.textSize = (seekTextSize.progress + 16) * 0.45f
-                if (switchTextBg.isChecked) {
-                    overlayTextView.background = GradientDrawable().apply { setColor(Color.argb(170, 0, 0, 0)); cornerRadius = 18f }
-                } else overlayTextView.background = null
+                val ts = (seekTextSize.progress + 16) * 0.95f
+                val alphaInt = ((textOpacityPct / 100f) * 255f).roundToInt().coerceIn(25, 255)
+                val sticker = renderTextStickerBitmap(text, ts, alphaInt)
+                overlayTextView.visibility = View.VISIBLE; overlayTextView.text = ""
+                overlayTextView.background = BitmapDrawable(resources, sticker)
+                overlayTextView.layoutParams = (overlayTextView.layoutParams as FrameLayout.LayoutParams).apply { width = sticker.width; height = sticker.height }
             } else overlayTextView.visibility = View.GONE
-        } else if (text.isNotEmpty()) {
-            overlayTextView.textSize = (seekTextSize.progress + 16) * 0.45f
         }
 
         previewStage.post {
@@ -648,9 +848,7 @@ class MainActivity : AppCompatActivity() {
         isBusyYouTube = true; updateNextButtonState(); ytProgressLayout.visibility = View.VISIBLE
         ytProgressBar.progress = 5; tvYtStatus.text = "Importing..."
         attachServiceListener()
-        ContextCompat.startForegroundService(this, Intent(this, VideoTaskService::class.java).apply {
-            action = VideoTaskService.ACTION_GALLERY; putExtra("uri", uri.toString())
-        })
+        ContextCompat.startForegroundService(this, Intent(this, VideoTaskService::class.java).apply { action = VideoTaskService.ACTION_GALLERY; putExtra("uri", uri.toString()) })
     }
 
     private fun fetchQualitiesAndShowDialog(rawUrl: String) {
@@ -786,9 +984,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshPreview(forceSeek: Boolean) {
         val uri = selectedVideoUri ?: return; val p = exoPlayer ?: return
-        val cur = max(0L, p.currentPosition)
-        val pos = if (forceSeek) 0L else cur
-        val shouldPlay = if (forceSeek) true else p.isPlaying
+        val cur = max(0L, p.currentPosition); val pos = if (forceSeek) 0L else cur; val shouldPlay = if (forceSeek) true else p.isPlaying
         p.stop()
         val fx = if (isCompareBefore || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) emptyList() else buildColorEffects()
         p.setVideoEffects(fx)
@@ -833,24 +1029,22 @@ class MainActivity : AppCompatActivity() {
         val text = etOverlayText.text.toString().trim(); if (text.isEmpty() && overlayImgUri == null) return null
         val scale = min(1f, 1280f / max(videoWidth, videoHeight).toFloat()); val cw = max(320, (videoWidth * scale).roundToInt()); val ch = max(320, (videoHeight * scale).roundToInt())
         val outBmp = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888); val canvas = Canvas(outBmp)
-        val alphaInt = (((seekOverlayAlpha.progress + 10) / 100f) * 255f).roundToInt().coerceIn(25, 255)
+        val mediaAlphaInt = (((seekOverlayAlpha.progress + 10) / 100f) * 255f).roundToInt().coerceIn(25, 255)
         overlayImgUri?.let { uri ->
             try { contentResolver.openInputStream(uri)?.use { stream -> BitmapFactory.decodeStream(stream)?.let { src ->
                 val tw = cw * overlayScale; val th = tw * (src.height.toFloat() / max(1, src.width).toFloat())
                 val lx = (overlayNormX * cw - tw / 2f).coerceIn(0f, max(0f, cw - tw))
                 val ty = (overlayNormY * ch - th / 2f).coerceIn(0f, max(0f, ch - th))
-                canvas.drawBitmap(src, null, RectF(lx, ty, lx + tw, ty + th), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = alphaInt }); src.recycle()
+                canvas.drawBitmap(src, null, RectF(lx, ty, lx + tw, ty + th), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = mediaAlphaInt }); src.recycle()
             } } } catch (_: Exception) {}
         }
         if (text.isNotEmpty()) {
             val ts = (seekTextSize.progress + 16) * (cw / 720f)
-            val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = textColorValues[spinnerTextColor.selectedItemPosition]; textSize = ts; typeface = Typeface.DEFAULT_BOLD; alpha = alphaInt; setShadowLayer(4f, 2f, 2f, Color.argb(180, 0, 0, 0)) }
-            val lines = text.split("\n"); var maxW = 0f; lines.forEach { maxW = max(maxW, tp.measureText(it)) }
-            val padX = ts * 0.45f; val padY = ts * 0.3f; val bw = maxW + padX * 2f; val bh = tp.fontSpacing * lines.size + padY * 2f
-            val bx = (overlayNormX * cw - bw / 2f).coerceIn(0f, max(0f, cw - bw))
-            val by = (overlayNormY * ch - bh / 2f).coerceIn(0f, max(0f, ch - bh))
-            if (switchTextBg.isChecked) canvas.drawRoundRect(RectF(bx, by, bx + bw, by + bh), 14f, 14f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; alpha = (alphaInt * 0.65f).roundToInt() })
-            var curY = by + padY - tp.ascent(); lines.forEach { canvas.drawText(it, bx + padX, curY, tp); curY += tp.fontSpacing }
+            val txtAlphaInt = ((textOpacityPct / 100f) * 255f).roundToInt().coerceIn(25, 255)
+            val sticker = renderTextStickerBitmap(text, ts, txtAlphaInt)
+            val bx = (overlayNormX * cw - sticker.width / 2f).coerceIn(0f, max(0f, cw - sticker.width.toFloat()))
+            val by = (overlayNormY * ch - sticker.height / 2f).coerceIn(0f, max(0f, ch - sticker.height.toFloat()))
+            canvas.drawBitmap(sticker, bx, by, null); sticker.recycle()
         }
         return outBmp
     }
@@ -1000,6 +1194,29 @@ class MainActivity : AppCompatActivity() {
         hideTimePopupRunnable?.let { mainHandler.removeCallbacks(it) }; try { activeTransformer?.cancel() } catch (_: Exception) {}
         try { loudnessEnhancer?.release() } catch (_: Exception) {}; try { overlayLoudness?.release() } catch (_: Exception) {}
         exoPlayer?.release(); exoPlayer = null; overlayExoPlayer?.release(); overlayExoPlayer = null; releaseMusicPreview(); bgExecutor.shutdownNow()
+    }
+
+    private class AlightRulerView(ctx: Context) : View(ctx) {
+        private var scaleVal = 0.35f
+        private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#64748B"); strokeWidth = 3f }
+        private val centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#22D3EE"); strokeWidth = 5f }
+        private val txtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#4ADE80"); textSize = 30f; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+        fun setScaleValue(s: Float) { scaleVal = s; invalidate() }
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat(); val h = height.toFloat(); val cx = w * 0.5f
+            val step = 22f; val offset = (scaleVal * 800f) % step
+            var x = -step + (cx % step) - offset
+            while (x < w + step) {
+                val dist = abs(x - cx) / max(1f, cx)
+                val len = if (dist < 0.25f) h * 0.56f else h * 0.36f
+                tickPaint.alpha = ((1f - dist * 0.65f) * 255f).roundToInt().coerceIn(50, 255)
+                canvas.drawLine(x, (h - len) * 0.5f + 10f, x, (h + len) * 0.5f + 10f, tickPaint)
+                x += step
+            }
+            canvas.drawLine(cx, 28f, cx, h - 8f, centerPaint)
+            canvas.drawText("Size: ${(scaleVal * 100).roundToInt()}%", cx, 26f, txtPaint)
+        }
     }
 
     private class VolumeAudioProcessor(private val volume: Float) : BaseAudioProcessor() {
