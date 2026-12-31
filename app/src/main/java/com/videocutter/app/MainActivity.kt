@@ -134,7 +134,7 @@ class MainActivity : AppCompatActivity() {
     private val storagePermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) startFinalExportToGallery() else toast("Storage permission chahiye") }
     private val notifPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
-    private fun <T : View> findByName(name: String): T? = resources.getIdentifier(name, "id", packageName).let { if (it != 0) findViewById(it) else null }
+    private fun <T : View> findByName(name: String): T? { val id = resources.getIdentifier(name, "id", packageName); return if (id != 0) findViewById<T>(id) else null }
     private fun findAlightRuler(root: View): AlightRulerView? {
         if (root is AlightRulerView) return root
         if (root is ViewGroup) for (i in 0 until root.childCount) findAlightRuler(root.getChildAt(i))?.let { return it }
@@ -163,7 +163,10 @@ class MainActivity : AppCompatActivity() {
             setupListeners(); updateStorageUi(); updateNextButtonState(); refreshProjectsTab(); updateRatioButtonsUi()
             val openPath = intent?.getStringExtra("open_project_path") ?: ProjectStore.getLastProjectPath(this)
             if (!openPath.isNullOrEmpty()) loadProjectByPath(openPath)
-        } catch (e: Exception) { AlertDialog.Builder(this).setTitle("Error").setMessage(e.message ?: "Error").setPositiveButton("OK", null).show() }
+        } catch (e: Exception) {
+            val loc = e.stackTrace.firstOrNull()?.let { "\n(${it.fileName}:${it.lineNumber})" } ?: ""
+            AlertDialog.Builder(this).setTitle("Error").setMessage((e.message ?: "Error") + loc).setPositiveButton("OK", null).show()
+        }
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); intent.getStringExtra("open_project_path")?.let { loadProjectByPath(it); switchTab(true) } }
