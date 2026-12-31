@@ -150,6 +150,16 @@ class MainActivity : AppCompatActivity() {
         return if (id != 0) findViewById<T>(id) else null
     }
 
+    private fun findAlightRuler(root: View): AlightRulerView? {
+        if (root is AlightRulerView) return root
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) {
+                findAlightRuler(root.getChildAt(i))?.let { return it }
+            }
+        }
+        return null
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         try {
@@ -260,6 +270,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun detach(v: View?) { (v?.parent as? ViewGroup)?.removeView(v) }
 
+    private fun safeHorizontalRow(v: View?, container: View): View? {
+        val p = v?.parent as? LinearLayout
+        return if (p != null && p.orientation == LinearLayout.HORIZONTAL && p !== container) p else v
+    }
+
     private fun makeSubTabButton(title: String, active: Boolean): Button = Button(this).apply {
         text = title; textSize = 12f; setTypeface(null, Typeface.BOLD)
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (40 * resources.displayMetrics.density).roundToInt()).apply { topMargin = 12 }
@@ -295,27 +310,38 @@ class MainActivity : AppCompatActivity() {
             btnPickOverlayMedia?.text = "Pick Photo / Video"
         }
 
-        alightRulerView = AlightRulerView(this).apply {
-            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-            visibility = View.GONE
+        val existingRuler = findAlightRuler(contentOverlay)
+        if (existingRuler != null) {
+            if (existingRuler.parent !== overlayTouchPad) {
+                detach(existingRuler)
+                existingRuler.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+                overlayTouchPad.addView(existingRuler, 0)
+            }
+            alightRulerView = existingRuler
+        } else {
+            alightRulerView = AlightRulerView(this).apply {
+                layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+                visibility = View.GONE
+            }
+            overlayTouchPad.addView(alightRulerView, 0)
         }
-        overlayTouchPad.addView(alightRulerView, 0)
+        alightRulerView?.onScaleDrag = { newScale -> overlayScale = newScale; syncOverlayLayer(false) }
 
         val xmlSubOv = findByName<View>("contentSubOverlay")
         val xmlSubTxt = findByName<View>("contentSubText")
         if (xmlSubOv == null || xmlSubTxt == null) {
-            val pickRow = btnPickOverlayMedia?.parent as? View
-            val modeRow = btnModeMove.parent as? View
+            val pickTarget = safeHorizontalRow(btnPickOverlayMedia, contentOverlay)
+            val modeTarget = safeHorizontalRow(btnModeMove, contentOverlay)
             listOfNotNull(
-                pickRow, tvOverlayMediaName, tvOverlayVolVal, seekOverlayVideoVol,
-                modeRow, tvOverlayTransformInfo, overlayTouchPad, tvOverlayAlphaVal, seekOverlayAlpha,
+                pickTarget, tvOverlayMediaName, tvOverlayVolVal, seekOverlayVideoVol,
+                modeTarget, tvOverlayTransformInfo, overlayTouchPad, tvOverlayAlphaVal, seekOverlayAlpha,
                 etOverlayText, spinnerTextColor, tvTextSizeVal, seekTextSize
             ).forEach { detach(it) }
             contentOverlay.removeAllViews()
 
             val btnOvTab = makeSubTabButton("▼  Overlay", true)
             val ovBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.VISIBLE; setPadding(0, 8, 0, 4) }
-            listOfNotNull(pickRow, tvOverlayMediaName, tvOverlayVolVal, seekOverlayVideoVol, modeRow, tvOverlayTransformInfo, overlayTouchPad, tvOverlayAlphaVal, seekOverlayAlpha).forEach { ovBox.addView(it) }
+            listOfNotNull(pickTarget, tvOverlayMediaName, tvOverlayVolVal, seekOverlayVideoVol, modeTarget, tvOverlayTransformInfo, overlayTouchPad, tvOverlayAlphaVal, seekOverlayAlpha).forEach { ovBox.addView(it) }
 
             val btnTxtTab = makeSubTabButton("▶  Text", false)
             val txtBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; setPadding(0, 8, 0, 4) }
@@ -365,8 +391,8 @@ class MainActivity : AppCompatActivity() {
 
         firstTitleView(headerMusic, arrowMusic)?.text = "Sound & Background Music"
         if (findByName<View>("contentSubSound") == null) {
-            val musRow = btnPickMusic.parent as? View
-            listOfNotNull(tvVideoVolVal, seekVideoVol, musRow, tvMusicName, tvMusicVolVal, seekMusicVol).forEach { detach(it) }
+            val musTarget = safeHorizontalRow(btnPickMusic, contentMusic)
+            listOfNotNull(tvVideoVolVal, seekVideoVol, musTarget, tvMusicName, tvMusicVolVal, seekMusicVol).forEach { detach(it) }
             contentMusic.removeAllViews()
 
             val btnSndTab = makeSubTabButton("▼  Sound", true)
@@ -375,7 +401,7 @@ class MainActivity : AppCompatActivity() {
 
             val btnMusTab = makeSubTabButton("▶  Background Music", false)
             val musBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; setPadding(0, 8, 0, 4) }
-            listOfNotNull(musRow, tvMusicName, tvMusicVolVal, seekMusicVol).forEach { musBox.addView(it) }
+            listOfNotNull(musTarget, tvMusicName, tvMusicVolVal, seekMusicVol).forEach { musBox.addView(it) }
 
             btnSndTab.setOnClickListener {
                 sndBox.visibility = View.VISIBLE; musBox.visibility = View.GONE
@@ -1216,29 +1242,6 @@ class MainActivity : AppCompatActivity() {
         exoPlayer?.release(); exoPlayer = null; overlayExoPlayer?.release(); overlayExoPlayer = null; releaseMusicPreview(); bgExecutor.shutdownNow()
     }
 
-    private class AlightRulerView(ctx: Context) : View(ctx) {
-        private var scaleVal = 0.35f
-        private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#64748B"); strokeWidth = 3f }
-        private val centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#22D3EE"); strokeWidth = 5f }
-        private val txtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#4ADE80"); textSize = 30f; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
-        fun setScaleValue(s: Float) { scaleVal = s; invalidate() }
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            val w = width.toFloat(); val h = height.toFloat(); val cx = w * 0.5f
-            val step = 22f; val offset = (scaleVal * 800f) % step
-            var x = -step + (cx % step) - offset
-            while (x < w + step) {
-                val dist = abs(x - cx) / max(1f, cx)
-                val len = if (dist < 0.25f) h * 0.56f else h * 0.36f
-                tickPaint.alpha = ((1f - dist * 0.65f) * 255f).roundToInt().coerceIn(50, 255)
-                canvas.drawLine(x, (h - len) * 0.5f + 10f, x, (h + len) * 0.5f + 10f, tickPaint)
-                x += step
-            }
-            canvas.drawLine(cx, 28f, cx, h - 8f, centerPaint)
-            canvas.drawText("Size: ${(scaleVal * 100).roundToInt()}%", cx, 26f, txtPaint)
-        }
-    }
-
     private class VolumeAudioProcessor(private val volume: Float) : BaseAudioProcessor() {
         override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat) =
             if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat) else inputAudioFormat
@@ -1277,5 +1280,67 @@ class StrokeTextView @JvmOverloads constructor(
             setTextColor(origColor)
         }
         super.onDraw(canvas)
+    }
+}
+
+class AlightRulerView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : View(context, attrs, defStyleAttr) {
+    private var scaleVal = 0.35f
+    private var lastTouchX = 0f
+    var onScaleDrag: ((Float) -> Unit)? = null
+
+    private val bgPaint = Paint().apply { color = Color.parseColor("#0B1120") }
+    private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#64748B"); strokeWidth = 3f }
+    private val centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#22D3EE"); strokeWidth = 5f }
+    private val txtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#4ADE80"); textSize = 30f; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+
+    fun setScaleValue(s: Float) {
+        scaleVal = s.coerceIn(0.10f, 0.95f)
+        invalidate()
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val cb = onScaleDrag ?: return super.onTouchEvent(event)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                lastTouchX = event.x
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                val dx = event.x - lastTouchX
+                lastTouchX = event.x
+                scaleVal = (scaleVal + dx / max(140f, width.toFloat())).coerceIn(0.10f, 0.95f)
+                invalidate()
+                cb(scaleVal)
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat(); val h = height.toFloat(); val cx = w * 0.5f
+        canvas.drawRect(0f, 0f, w, h, bgPaint)
+        val step = 22f; val offset = (scaleVal * 800f) % step
+        var x = -step + (cx % step) - offset
+        while (x < w + step) {
+            val dist = abs(x - cx) / max(1f, cx)
+            val len = if (dist < 0.25f) h * 0.56f else h * 0.36f
+            tickPaint.alpha = ((1f - dist * 0.65f) * 255f).roundToInt().coerceIn(50, 255)
+            canvas.drawLine(x, (h - len) * 0.5f + 10f, x, (h + len) * 0.5f + 10f, tickPaint)
+            x += step
+        }
+        canvas.drawLine(cx, 28f, cx, h - 8f, centerPaint)
+        canvas.drawText("Size: ${(scaleVal * 100).roundToInt()}%", cx, 26f, txtPaint)
     }
 }
