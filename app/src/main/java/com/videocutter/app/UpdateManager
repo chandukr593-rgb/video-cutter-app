@@ -46,7 +46,13 @@ object UpdateManager {
                 val remoteCode = json.getInt("versionCode")
                 val remoteName = json.optString("versionName", "$remoteCode")
                 val apkUrl = json.getString("apkUrl")
-                val changelog = json.optString("changelog", "New update available on GitHub.")
+                val rawChangelog = json.optString("changelog", "New update ready!")
+                val changelog = rawChangelog
+                    .replace("on GitHub", "", ignoreCase = true)
+                    .replace("GitHub par", "", ignoreCase = true)
+                    .replace("GitHub", "", ignoreCase = true)
+                    .trim()
+                    .ifEmpty { "New update v$remoteName ready!" }
 
                 if (remoteCode > BuildConfig.VERSION_CODE) {
                     mainHandler.post {
@@ -73,7 +79,7 @@ object UpdateManager {
             setPadding(50, 30, 50, 20)
         }
         val msgView = TextView(activity).apply {
-            text = "Naya Update v$versionName GitHub par aa gaya hai!\n\n$changelog\n\nApp use karne ke liye update karna zaroori hai."
+            text = "Naya Update v$versionName aa gaya hai!\n\n$changelog\n\nApp use karne ke liye update karna zaroori hai."
             textSize = 14f
         }
         val progressBar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
