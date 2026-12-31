@@ -74,12 +74,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var seekBrightness: SeekBar; private lateinit var tvBrightnessVal: TextView
     private lateinit var seekContrast: SeekBar; private lateinit var tvContrastVal: TextView
     private lateinit var seekSaturation: SeekBar; private lateinit var tvSaturationVal: TextView
-    private lateinit var seekLightness: SeekBar; private lateinit var tvLightnessVal: TextView
-    private lateinit var seekShadows: SeekBar; private lateinit var tvShadowsVal: TextView
-    private lateinit var seekHighlights: SeekBar; private lateinit var tvHighlightsVal: TextView
-    private lateinit var seekWarmth: SeekBar; private lateinit var tvWarmthVal: TextView
-    private lateinit var seekTint: SeekBar; private lateinit var tvTintVal: TextView
-    private lateinit var seekHue: SeekBar; private lateinit var tvHueVal: TextView
 
     private lateinit var headerOverlay: LinearLayout; private lateinit var arrowOverlay: TextView; private lateinit var contentOverlay: LinearLayout
     private lateinit var etOverlayText: EditText; private lateinit var spinnerTextColor: Spinner
@@ -113,12 +107,14 @@ class MainActivity : AppCompatActivity() {
     private var hasSavedCropState = false; private var savedCropZoom = 1f; private var savedCropBoxNorm: RectF? = null
     private var selectedRatioLabel = "Free"; private var overlayCroppedBmp: Bitmap? = null
     private var overlayNormX = 0.5f; private var overlayNormY = 0.5f; private var overlayScale = 0.35f; private var isMoveMode = true; private var musicUri: Uri? = null
+    private var lastOvW = -1; private var lastOvH = -1; private var lastTextRenderMs = 0L
 
     private var exoPlayer: ExoPlayer? = null; private var overlayExoPlayer: ExoPlayer? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null; private var overlayLoudness: LoudnessEnhancer? = null
     private var musicPreviewPlayer: MediaPlayer? = null; private var isCompareBefore = false; private var isHoldingVideoForBefore = false
     private var activeTransformer: Transformer? = null
-    private val mainHandler = Handler(Looper.getMainLooper()); private val bgExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper()); private val bgExecutor = Executors.newFixedThreadPool(3)
+    private val thumbCache = HashMap<String, Bitmap>()
     private var progressRunnable: Runnable? = null; private var previewRefreshRunnable: Runnable? = null; private var hideTimePopupRunnable: Runnable? = null
     private lateinit var presetManager: PresetManager; private var presetsList: List<AdjustPreset> = emptyList()
 
@@ -147,23 +143,27 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         try {
             setContentView(R.layout.activity_main)
-            UpdateManager.checkForMandatoryUpdate(this)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             presetManager = PresetManager(this); bindViews(); setupEnhancedUi()
             tvFooterVersion.text = "Create By Chandu • v${BuildConfig.VERSION_NAME}"
             setupSpinners(); loadPresetsSpinner(); initPlayers()
-            bgExecutor.execute {
-                try {
-                    YouTubeHelper.ensureInit(this)
-                    val prefs = getSharedPreferences("yt_engine_prefs", MODE_PRIVATE)
-                    if (System.currentTimeMillis() - prefs.getLong("last_ytdlp_update", 0L) > 86_400_000L) {
-                        try { YoutubeDL.getInstance().updateYoutubeDL(applicationContext); prefs.edit().putLong("last_ytdlp_update", System.currentTimeMillis()).apply() } catch (_: Exception) {}
-                    }
-                } catch (_: Exception) {}
+            setupListeners(); updateStorageUi(); updateNextButtonState(); updateRatioButtonsUi(); updateTransformModeUi()
+            UpdateManager.checkForMandatoryUpdate(this)
+            mainHandler.post {
+                val openPath = intent?.getStringExtra("open_project_path") ?: ProjectStore.getLastProjectPath(this)
+                if (!openPath.isNullOrEmpty()) loadProjectByPath(openPath)
             }
-            setupListeners(); updateStorageUi(); updateNextButtonState(); refreshProjectsTab(); updateRatioButtonsUi(); updateTransformModeUi()
-            val openPath = intent?.getStringExtra("open_project_path") ?: ProjectStore.getLastProjectPath(this)
-            if (!openPath.isNullOrEmpty()) loadProjectByPath(openPath)
+            mainHandler.postDelayed({
+                Thread {
+                    try {
+                        YouTubeHelper.ensureInit(this)
+                        val prefs = getSharedPreferences("yt_engine_prefs", MODE_PRIVATE)
+                        if (System.currentTimeMillis() - prefs.getLong("last_ytdlp_update", 0L) > 86_400_000L) {
+                            try { YoutubeDL.getInstance().updateYoutubeDL(applicationContext); prefs.edit().putLong("last_ytdlp_update", System.currentTimeMillis()).apply() } catch (_: Exception) {}
+                        }
+                    } catch (_: Exception) {}
+                }.start()
+            }, 1500L)
         } catch (e: Exception) {
             val loc = e.stackTrace.firstOrNull()?.let { "\n(${it.fileName}:${it.lineNumber})" } ?: ""
             AlertDialog.Builder(this).setTitle("Error").setMessage((e.message ?: "Error") + loc).setPositiveButton("OK", null).show()
@@ -174,7 +174,9 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         try {
-            updateStorageUi(); refreshProjectsTab(); UpdateManager.checkForMandatoryUpdate(this); attachServiceListener()
+            updateStorageUi()
+            if (tabProjectsContainer.visibility == View.VISIBLE) refreshProjectsTab()
+            attachServiceListener()
             if (VideoTaskService.isRunning) { isBusyYouTube = true; updateNextButtonState(); ytProgressLayout.visibility = View.VISIBLE; ytProgressBar.progress = VideoTaskService.currentPct; tvYtStatus.text = VideoTaskService.currentStatus }
         } catch (_: Exception) {}
     }
@@ -183,7 +185,7 @@ class MainActivity : AppCompatActivity() {
     private fun attachServiceListener() {
         VideoTaskService.listener = { pct, status, finished, newPath, err ->
             if (!finished) { isBusyYouTube = true; updateNextButtonState(); ytProgressLayout.visibility = View.VISIBLE; ytProgressBar.isIndeterminate = false; ytProgressBar.progress = pct; tvYtStatus.text = status }
-            else { isBusyYouTube = false; ytProgressLayout.visibility = View.GONE; updateNextButtonState(); refreshProjectsTab(); updateStorageUi(); if (err != null) toast(err) else if (!newPath.isNullOrEmpty()) loadProjectByPath(newPath) }
+            else { isBusyYouTube = false; ytProgressLayout.visibility = View.GONE; updateNextButtonState(); if (tabProjectsContainer.visibility == View.VISIBLE) refreshProjectsTab(); updateStorageUi(); if (err != null) toast(err) else if (!newPath.isNullOrEmpty()) loadProjectByPath(newPath) }
         }
     }
 
@@ -208,12 +210,6 @@ class MainActivity : AppCompatActivity() {
         seekBrightness = findViewById(R.id.seekBrightness); tvBrightnessVal = findViewById(R.id.tvBrightnessVal)
         seekContrast = findViewById(R.id.seekContrast); tvContrastVal = findViewById(R.id.tvContrastVal)
         seekSaturation = findViewById(R.id.seekSaturation); tvSaturationVal = findViewById(R.id.tvSaturationVal)
-        seekLightness = findViewById(R.id.seekLightness); tvLightnessVal = findViewById(R.id.tvLightnessVal)
-        seekShadows = findViewById(R.id.seekShadows); tvShadowsVal = findViewById(R.id.tvShadowsVal)
-        seekHighlights = findViewById(R.id.seekHighlights); tvHighlightsVal = findViewById(R.id.tvHighlightsVal)
-        seekWarmth = findViewById(R.id.seekWarmth); tvWarmthVal = findViewById(R.id.tvWarmthVal)
-        seekTint = findViewById(R.id.seekTint); tvTintVal = findViewById(R.id.tvTintVal)
-        seekHue = findViewById(R.id.seekHue); tvHueVal = findViewById(R.id.tvHueVal)
         headerOverlay = findViewById(R.id.headerOverlay); arrowOverlay = findViewById(R.id.arrowOverlay); contentOverlay = findViewById(R.id.contentOverlay)
         etOverlayText = findViewById(R.id.etOverlayText); spinnerTextColor = findViewById(R.id.spinnerTextColor)
         seekTextSize = findViewById(R.id.seekTextSize); tvTextSizeVal = findViewById(R.id.tvTextSizeVal)
@@ -248,7 +244,7 @@ private fun setupEnhancedUi() {
             if (i >= 0) { sb.setSpan(BackgroundColorSpan(Color.parseColor("#0284C7")), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); sb.setSpan(ForegroundColorSpan(Color.WHITE), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
             tv.text = sb
         }
-        listOf(tvLightnessVal, seekLightness, tvShadowsVal, seekShadows, tvHighlightsVal, seekHighlights, tvWarmthVal, seekWarmth, tvTintVal, seekTint, tvHueVal, seekHue).forEach { it.visibility = View.GONE }
+        listOf(R.id.tvLightnessVal, R.id.seekLightness, R.id.tvShadowsVal, R.id.seekShadows, R.id.tvHighlightsVal, R.id.seekHighlights, R.id.tvWarmthVal, R.id.seekWarmth, R.id.tvTintVal, R.id.seekTint, R.id.tvHueVal, R.id.seekHue).forEach { findViewById<View>(it)?.visibility = View.GONE }
 
         firstTitleView(headerOverlay, arrowOverlay)?.text = "Text & Overlay"
         findByName<View>("switchTextBg")?.visibility = View.GONE
@@ -427,21 +423,30 @@ private fun setupEnhancedUi() {
     private fun applyOverlayCropToPreview() {
         overlayCroppedBmp?.recycle(); overlayCroppedBmp = null
         overlayImgUri?.let { uri ->
-            try {
-                contentResolver.openInputStream(uri)?.use { s ->
-                    BitmapFactory.decodeStream(s)?.let { full ->
-                        overlaySrcW = max(1, full.width); overlaySrcH = max(1, full.height)
-                        val l = (overlayCropRect.left * full.width).roundToInt().coerceIn(0, full.width - 2)
-                        val t = (overlayCropRect.top * full.height).roundToInt().coerceIn(0, full.height - 2)
-                        val r = (overlayCropRect.right * full.width).roundToInt().coerceIn(l + 1, full.width)
-                        val b = (overlayCropRect.bottom * full.height).roundToInt().coerceIn(t + 1, full.height)
-                        val cropped = Bitmap.createBitmap(full, l, t, r - l, b - t); if (cropped !== full) full.recycle()
-                        overlayCroppedBmp = cropped; overlayImageView.setImageBitmap(cropped); overlayImageView.scaleType = ImageView.ScaleType.FIT_XY
+            bgExecutor.execute {
+                var cropped: Bitmap? = null; var sw = 1; var sh = 1
+                try {
+                    contentResolver.openInputStream(uri)?.use { s ->
+                        BitmapFactory.decodeStream(s)?.let { full ->
+                            sw = max(1, full.width); sh = max(1, full.height)
+                            val l = (overlayCropRect.left * full.width).roundToInt().coerceIn(0, full.width - 2)
+                            val t = (overlayCropRect.top * full.height).roundToInt().coerceIn(0, full.height - 2)
+                            val r = (overlayCropRect.right * full.width).roundToInt().coerceIn(l + 1, full.width)
+                            val b = (overlayCropRect.bottom * full.height).roundToInt().coerceIn(t + 1, full.height)
+                            cropped = Bitmap.createBitmap(full, l, t, r - l, b - t); if (cropped !== full) full.recycle()
+                        }
                     }
+                } catch (_: Exception) {}
+                mainHandler.post {
+                    if (isFinishing || isDestroyed || overlayImgUri != uri) { cropped?.recycle(); return@post }
+                    overlaySrcW = sw; overlaySrcH = sh
+                    cropped?.let { overlayCroppedBmp = it; overlayImageView.setImageBitmap(it); overlayImageView.scaleType = ImageView.ScaleType.FIT_XY }
+                    syncOverlayLayer(true, true)
                 }
-            } catch (_: Exception) {}
+            }
+            return
         }
-        syncOverlayLayer(true)
+        syncOverlayLayer(true, true)
     }
 
     private fun switchTab(editTab: Boolean) {
@@ -458,14 +463,19 @@ private fun setupEnhancedUi() {
             val card = MaterialCardView(this).apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 18 }; radius = 28f; setCardBackgroundColor(Color.parseColor("#111827")); strokeColor = Color.parseColor("#24324D"); strokeWidth = 2; cardElevation = 0f }
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(22, 22, 22, 22) }
             val thumb = ImageView(this).apply { layoutParams = LinearLayout.LayoutParams(150, 190); scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(Color.BLACK) }
-            bgExecutor.execute { val r = MediaMetadataRetriever(); val bmp = try { r.setDataSource(proj.filePath); r.getFrameAtTime(5_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) } catch (_: Exception) { null } finally { try { r.release() } catch (_: Exception) {} }; if (bmp != null) mainHandler.post { thumb.setImageBitmap(bmp) } }
+            val cached = thumbCache[proj.filePath]
+            if (cached != null) thumb.setImageBitmap(cached) else bgExecutor.execute {
+                val r = MediaMetadataRetriever()
+                val bmp = try { r.setDataSource(proj.filePath); r.getFrameAtTime(5_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) } catch (_: Exception) { null } finally { try { r.release() } catch (_: Exception) {} }
+                if (bmp != null) mainHandler.post { thumbCache[proj.filePath] = bmp; thumb.setImageBitmap(bmp) }
+            }
             val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = 24 } }
             val title = TextView(this).apply { text = proj.ytTitle.ifBlank { f.name }; setTextColor(Color.WHITE); textSize = 14f; setTypeface(null, Typeface.BOLD); maxLines = 2 }
             val cutMs = max(0L, proj.origDurationMs - EXACT_CUT_MS)
             val meta = TextView(this).apply { text = "Before: ${formatShortTime(proj.origDurationMs)} → Cut: ${formatShortTime(cutMs)}\nSize: ${StorageHelper.formatBytes(f.length())}"; setTextColor(Color.parseColor("#4ADE80")); textSize = 11f; setPadding(0, 8, 0, 8) }
             val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             val btnOpen = Button(this).apply { text = "Edit"; setBackgroundColor(Color.parseColor("#0284C7")); setTextColor(Color.WHITE); textSize = 11f; setOnClickListener { loadProjectByPath(proj.filePath); switchTab(true) } }
-            val btnDel = Button(this).apply { text = "Delete"; setBackgroundColor(Color.parseColor("#B91C1C")); setTextColor(Color.WHITE); textSize = 11f; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = 14 }; setOnClickListener { ProjectStore.deleteProject(this@MainActivity, proj.filePath); if (currentProjectPath == proj.filePath) { currentProjectPath = ""; selectedVideoUri = null; previewSection.visibility = View.GONE }; refreshProjectsTab(); updateStorageUi(); toast("Project deleted!") } }
+            val btnDel = Button(this).apply { text = "Delete"; setBackgroundColor(Color.parseColor("#B91C1C")); setTextColor(Color.WHITE); textSize = 11f; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = 14 }; setOnClickListener { thumbCache.remove(proj.filePath); ProjectStore.deleteProject(this@MainActivity, proj.filePath); if (currentProjectPath == proj.filePath) { currentProjectPath = ""; selectedVideoUri = null; previewSection.visibility = View.GONE }; refreshProjectsTab(); updateStorageUi(); toast("Project deleted!") } }
             btnRow.addView(btnOpen); btnRow.addView(btnDel); info.addView(title); info.addView(meta); info.addView(btnRow)
             row.addView(thumb); row.addView(info); card.addView(row); card.setOnClickListener { loadProjectByPath(proj.filePath); switchTab(true) }; projectsListContainer.addView(card)
         }
@@ -525,19 +535,12 @@ private fun setupEnhancedUi() {
     private fun applyLiveColorPreview() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         val surf = playerView.videoSurfaceView ?: return; if (isCompareBefore) { surf.setRenderEffect(null); return }
-        val sh = (seekShadows.progress - 50) / 100f; val hi = (seekHighlights.progress - 50) / 100f
-        val brShift = (((seekBrightness.progress - 100) / 150f) + sh * 0.25f) * 255f + (((seekLightness.progress - 100) * 0.6f) + hi * 28f + sh * 12f) * 2.1f
-        val ct = (1f + ((seekContrast.progress - 100) / 120f) - sh * 0.15f + hi * 0.18f).coerceIn(0.2f, 2.2f)
+        val brShift = ((seekBrightness.progress - 100) / 150f) * 255f
+        val ct = (1f + ((seekContrast.progress - 100) / 120f)).coerceIn(0.2f, 2.2f)
         val sat = (1f + (seekSaturation.progress - 100) / 100f).coerceIn(0f, 2.5f)
-        val wm = (seekWarmth.progress - 50) / 140f; val tn = (seekTint.progress - 50) / 140f
-        val r = (1f + wm + tn * 0.35f).coerceIn(0.4f, 1.6f); val g = (1f - tn * 0.65f).coerceIn(0.4f, 1.6f); val b = (1f - wm + tn * 0.35f).coerceIn(0.4f, 1.6f)
-        val hueDeg = (seekHue.progress - 180).toFloat(); val cm = ColorMatrix().apply { setSaturation(sat) }
-        if (abs(hueDeg) > 0.5f) {
-            val rad = Math.toRadians(hueDeg.toDouble()); val cA = cos(rad).toFloat(); val sA = sin(rad).toFloat(); val lr = 0.213f; val lg = 0.715f; val lb = 0.072f
-            cm.postConcat(ColorMatrix(floatArrayOf(lr + cA * (1 - lr) - sA * lr, lg - cA * lg - sA * lg, lb - cA * lb + sA * (1 - lb), 0f, 0f, lr - cA * lr + sA * 0.143f, lg + cA * (1 - lg) + sA * 0.140f, lb - cA * lb - sA * 0.283f, 0f, 0f, lr - cA * lr - sA * (1 - lr), lg - cA * lg + sA * lg, lb + cA * (1 - lb) + sA * lb, 0f, 0f, 0f, 0f, 0f, 1f, 0f)))
-        }
+        val cm = ColorMatrix().apply { setSaturation(sat) }
         val t = 128f * (1f - ct) + brShift
-        cm.postConcat(ColorMatrix(floatArrayOf(ct * r, 0f, 0f, 0f, t, 0f, ct * g, 0f, 0f, t, 0f, 0f, ct * b, 0f, t, 0f, 0f, 0f, 1f, 0f)))
+        cm.postConcat(ColorMatrix(floatArrayOf(ct, 0f, 0f, 0f, t, 0f, ct, 0f, 0f, t, 0f, 0f, ct, 0f, t, 0f, 0f, 0f, 1f, 0f)))
         surf.setRenderEffect(RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(cm)))
     }
 
@@ -604,7 +607,7 @@ private fun setupEnhancedUi() {
                 MotionEvent.ACTION_DOWN -> { v.parent?.requestDisallowInterceptTouchEvent(true); lastPadX = ev.x; lastPadY = ev.y; true }
                 MotionEvent.ACTION_MOVE -> {
                     v.parent?.requestDisallowInterceptTouchEvent(true); val dx = ev.x - lastPadX; val dy = ev.y - lastPadY; lastPadX = ev.x; lastPadY = ev.y
-                    if (isMoveMode) { overlayNormX = (overlayNormX + dx / max(100f, v.width.toFloat())).coerceIn(0f, 1f); overlayNormY = (overlayNormY + dy / max(100f, v.height.toFloat())).coerceIn(0f, 1f) }
+                    if (isMoveMode) { overlayNormX = (overlayNormX + (dx * 1.6f) / max(100f, v.width.toFloat())).coerceIn(0f, 1f); overlayNormY = (overlayNormY + (dy * 1.6f) / max(100f, v.height.toFloat())).coerceIn(0f, 1f) }
                     else { overlayScale = (overlayScale + (dx / max(150f, v.width.toFloat())) * if (overlayScale > 1f) 1.5f else 1f).coerceIn(0f, 3f); alightRulerView?.setScaleValue(overlayScale) }
                     syncOverlayLayer(false); true
                 }
@@ -622,13 +625,13 @@ private fun setupEnhancedUi() {
             }
         }
 
-        etOverlayText.addTextChangedListener(object : TextWatcher { override fun afterTextChanged(s: Editable?) { syncOverlayLayer(true) }; override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}; override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {} })
-        spinnerTextColor.onItemSelectedListener = object : AdapterView.OnItemSelectedListener { override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) { syncOverlayLayer(true) }; override fun onNothingSelected(p: AdapterView<*>?) {} }
-        seekTextSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(sb: SeekBar?, p: Int, u: Boolean) { tvTextSizeVal.text = "Text Size: ${p + 16}"; syncOverlayLayer(true) }; override fun onStartTrackingTouch(sb: SeekBar?) {}; override fun onStopTrackingTouch(sb: SeekBar?) {} })
-        seekTextAlpha?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(sb: SeekBar?, p: Int, u: Boolean) { textOpacityPct = p; tvTextAlphaVal?.text = "Text Opacity: $p%"; syncOverlayLayer(true) }; override fun onStartTrackingTouch(sb: SeekBar?) {}; override fun onStopTrackingTouch(sb: SeekBar?) {} })
-        seekTextStroke?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(sb: SeekBar?, p: Int, u: Boolean) { textStrokeWidthPx = p.toFloat(); tvTextStrokeVal?.text = "Text Stroke: $p"; syncOverlayLayer(true) }; override fun onStartTrackingTouch(sb: SeekBar?) {}; override fun onStopTrackingTouch(sb: SeekBar?) {} })
-        spinnerStrokeColor?.onItemSelectedListener = object : AdapterView.OnItemSelectedListener { override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) { textStrokeColorIdx = pos; syncOverlayLayer(true) }; override fun onNothingSelected(p: AdapterView<*>?) {} }
-        seekStrokeAlpha?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(sb: SeekBar?, p: Int, u: Boolean) { strokeOpacityPct = p; tvStrokeAlphaVal?.text = "Stroke Opacity: $p%"; syncOverlayLayer(true) }; override fun onStartTrackingTouch(sb: SeekBar?) {}; override fun onStopTrackingTouch(sb: SeekBar?) {} })
+        etOverlayText.addTextChangedListener(object : TextWatcher { override fun afterTextChanged(s: Editable?) { syncOverlayLayer(true, true) }; override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}; override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {} })
+        spinnerTextColor.onItemSelectedListener = object : AdapterView.OnItemSelectedListener { override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) { syncOverlayLayer(true, true) }; override fun onNothingSelected(p: AdapterView<*>?) {} }
+        seekTextSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(sb: SeekBar?, p: Int, u: Boolean) { tvTextSizeVal.text = "Text Size: ${p + 16}"; syncOverlayLayer(true, false) }; override fun onStartTrackingTouch(sb: SeekBar?) {}; override fun onStopTrackingTouch(sb: SeekBar?) { syncOverlayLayer(true, true) } })
+        seekTextAlpha?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(sb: SeekBar?, p: Int, u: Boolean) { textOpacityPct = p; tvTextAlphaVal?.text = "Text Opacity: $p%"; syncOverlayLayer(true, false) }; override fun onStartTrackingTouch(sb: SeekBar?) {}; override fun onStopTrackingTouch(sb: SeekBar?) { syncOverlayLayer(true, true) } })
+        seekTextStroke?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(sb: SeekBar?, p: Int, u: Boolean) { textStrokeWidthPx = p.toFloat(); tvTextStrokeVal?.text = "Text Stroke: $p"; syncOverlayLayer(true, false) }; override fun onStartTrackingTouch(sb: SeekBar?) {}; override fun onStopTrackingTouch(sb: SeekBar?) { syncOverlayLayer(true, true) } })
+        spinnerStrokeColor?.onItemSelectedListener = object : AdapterView.OnItemSelectedListener { override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) { textStrokeColorIdx = pos; syncOverlayLayer(true, true) }; override fun onNothingSelected(p: AdapterView<*>?) {} }
+        seekStrokeAlpha?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(sb: SeekBar?, p: Int, u: Boolean) { strokeOpacityPct = p; tvStrokeAlphaVal?.text = "Stroke Opacity: $p%"; syncOverlayLayer(true, false) }; override fun onStartTrackingTouch(sb: SeekBar?) {}; override fun onStopTrackingTouch(sb: SeekBar?) { syncOverlayLayer(true, true) } })
         seekOverlayAlpha.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(sb: SeekBar?, p: Int, u: Boolean) { tvOverlayAlphaVal.text = "Overlay Opacity: ${p + 10}%"; syncOverlayLayer(false) }; override fun onStartTrackingTouch(sb: SeekBar?) {}; override fun onStopTrackingTouch(sb: SeekBar?) {} })
         seekOverlayVideoVol.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(sb: SeekBar?, p: Int, u: Boolean) { tvOverlayVolVal.text = "Overlay Video Volume: $p%"; applyOverlayVolume() }; override fun onStartTrackingTouch(sb: SeekBar?) {}; override fun onStopTrackingTouch(sb: SeekBar?) {} })
 
@@ -673,17 +676,24 @@ private fun setupEnhancedUi() {
         try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
         overlayImgUri = null; overlayCroppedBmp?.recycle(); overlayCroppedBmp = null; overlayImageView.visibility = View.GONE
         overlayVidUri = uri; overlayCropRect = RectF(0f, 0f, 1f, 1f)
-        val r = MediaMetadataRetriever()
-        try {
-            r.setDataSource(this, uri); overlayVidDurMs = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-            val vw = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 1080; val vh = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 1920
-            val rot = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
-            if (rot == 90 || rot == 270) { overlaySrcW = vh; overlaySrcH = vw } else { overlaySrcW = vw; overlaySrcH = vh }
-        } catch (_: Exception) { overlayVidDurMs = 0L; overlaySrcW = 1080; overlaySrcH = 1920 } finally { try { r.release() } catch (_: Exception) {} }
         overlayPlayerView.visibility = View.VISIBLE; tvOverlayVolVal.visibility = View.VISIBLE; seekOverlayVideoVol.visibility = View.VISIBLE
-        tvOverlayMediaName.text = "Video: " + getDisplayName(uri) + " (${formatShortTime(overlayVidDurMs)})"
-        overlayExoPlayer?.apply { stop(); setMediaItem(MediaItem.fromUri(uri)); prepare(); applyOverlayVolume(); val pos = exoPlayer?.currentPosition ?: 0L; if (pos < overlayVidDurMs) { seekTo(pos); if (exoPlayer?.isPlaying == true) play() } }
-        syncOverlayLayer(true)
+        tvOverlayMediaName.text = "Video: " + getDisplayName(uri)
+        bgExecutor.execute {
+            val r = MediaMetadataRetriever(); var dur = 0L; var sw = 1080; var sh = 1920
+            try {
+                r.setDataSource(this, uri); dur = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                val vw = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 1080; val vh = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 1920
+                val rot = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                if (rot == 90 || rot == 270) { sw = vh; sh = vw } else { sw = vw; sh = vh }
+            } catch (_: Exception) {} finally { try { r.release() } catch (_: Exception) {} }
+            mainHandler.post {
+                if (isFinishing || isDestroyed || overlayVidUri != uri) return@post
+                overlayVidDurMs = dur; overlaySrcW = sw; overlaySrcH = sh
+                tvOverlayMediaName.text = "Video: " + getDisplayName(uri) + " (${formatShortTime(overlayVidDurMs)})"
+                overlayExoPlayer?.apply { stop(); setMediaItem(MediaItem.fromUri(uri)); prepare(); applyOverlayVolume(); val pos = exoPlayer?.currentPosition ?: 0L; if (pos < overlayVidDurMs) { seekTo(pos); if (exoPlayer?.isPlaying == true) play() } }
+                syncOverlayLayer(true, true)
+            }
+        }
     }
 
     private fun renderTextStickerBitmap(text: String, textSizePx: Float): Bitmap {
@@ -704,7 +714,7 @@ private fun setupEnhancedUi() {
 
     private fun getCroppedOverlayAspect() = ((overlayCropRect.width() * max(1, overlaySrcW)).coerceAtLeast(1f) / (overlayCropRect.height() * max(1, overlaySrcH)).coerceAtLeast(1f)).coerceIn(0.2f, 5f)
 
-    private fun syncOverlayLayer(updateContent: Boolean) {
+    private fun syncOverlayLayer(updateContent: Boolean, forceTextRender: Boolean = false) {
         val text = etOverlayText.text.toString().trim(); val hasAny = text.isNotEmpty() || overlayImgUri != null || overlayVidUri != null
         tvOverlayTransformInfo.text = "X: ${(overlayNormX * 100).roundToInt()}%  •  Y: ${(overlayNormY * 100).roundToInt()}%  •  Size: ${(overlayScale * 100).roundToInt()}%"
         if (isCompareBefore || !hasAny || overlayScale <= 0.005f) { overlayLayerBox.visibility = View.GONE; return }
@@ -713,26 +723,32 @@ private fun setupEnhancedUi() {
         overlayImageView.alpha = mAlpha; overlayPlayerView.alpha = mAlpha; overlayLayerBox.alpha = 1f
         if (updateContent) {
             if (text.isNotEmpty()) {
-                val st = renderTextStickerBitmap(text, (seekTextSize.progress + 16) * 0.95f)
-                overlayTextView.visibility = View.VISIBLE; overlayTextView.text = ""; overlayTextView.background = BitmapDrawable(resources, st)
-                overlayTextView.layoutParams = (overlayTextView.layoutParams as FrameLayout.LayoutParams).apply { width = st.width; height = st.height }
+                val now = SystemClock.uptimeMillis()
+                if (forceTextRender || now - lastTextRenderMs >= 45L) {
+                    lastTextRenderMs = now
+                    val st = renderTextStickerBitmap(text, (seekTextSize.progress + 16) * 0.95f)
+                    overlayTextView.visibility = View.VISIBLE; overlayTextView.text = ""; overlayTextView.background = BitmapDrawable(resources, st)
+                    overlayTextView.layoutParams = (overlayTextView.layoutParams as FrameLayout.LayoutParams).apply { width = st.width; height = st.height }
+                }
             } else overlayTextView.visibility = View.GONE
         }
-        previewStage.post {
-            val sw = max(100, previewStage.width); val sh = max(100, previewStage.height)
-            val bw = (sw * overlayScale).roundToInt().coerceAtLeast(1); val hasMedia = overlayVidUri != null || overlayImgUri != null
-            val bh = if (hasMedia) (bw / getCroppedOverlayAspect()).roundToInt().coerceAtLeast(1) else FrameLayout.LayoutParams.WRAP_CONTENT
-            overlayLayerBox.layoutParams = (overlayLayerBox.layoutParams as FrameLayout.LayoutParams).apply {
-                width = bw; height = bh; val estH = if (bh == FrameLayout.LayoutParams.WRAP_CONTENT) max(20, overlayLayerBox.height) else bh
-                leftMargin = (overlayNormX * sw - bw / 2f).roundToInt(); topMargin = (overlayNormY * sh - estH / 2f).roundToInt()
-            }
-            if (overlayVidUri != null && bh > 0) {
-                val cw = overlayCropRect.width().coerceIn(0.1f, 1f); val ch = overlayCropRect.height().coerceIn(0.1f, 1f)
-                overlayPlayerView.scaleX = 1f / cw; overlayPlayerView.scaleY = 1f / ch
-                overlayPlayerView.translationX = (0.5f - overlayCropRect.centerX()) * (bw / cw)
-                overlayPlayerView.translationY = (0.5f - overlayCropRect.centerY()) * (bh / ch)
-            } else { overlayPlayerView.scaleX = 1f; overlayPlayerView.scaleY = 1f; overlayPlayerView.translationX = 0f; overlayPlayerView.translationY = 0f }
+        val sw = previewStage.width; val sh = previewStage.height
+        if (sw <= 0 || sh <= 0) { previewStage.post { syncOverlayLayer(false) }; return }
+        val bw = (sw * overlayScale).roundToInt().coerceAtLeast(1); val hasMedia = overlayVidUri != null || overlayImgUri != null
+        val bh = if (hasMedia) (bw / getCroppedOverlayAspect()).roundToInt().coerceAtLeast(1) else FrameLayout.LayoutParams.WRAP_CONTENT
+        if (bw != lastOvW || bh != lastOvH) {
+            lastOvW = bw; lastOvH = bh
+            overlayLayerBox.layoutParams = (overlayLayerBox.layoutParams as FrameLayout.LayoutParams).apply { width = bw; height = bh; leftMargin = 0; topMargin = 0; gravity = Gravity.TOP or Gravity.START }
         }
+        val estH = if (bh == FrameLayout.LayoutParams.WRAP_CONTENT) max(20, max(overlayLayerBox.height, overlayTextView.layoutParams.height)) else bh
+        overlayLayerBox.translationX = overlayNormX * sw - bw / 2f
+        overlayLayerBox.translationY = overlayNormY * sh - estH / 2f
+        if (overlayVidUri != null && bh > 0) {
+            val cw = overlayCropRect.width().coerceIn(0.1f, 1f); val ch = overlayCropRect.height().coerceIn(0.1f, 1f)
+            overlayPlayerView.scaleX = 1f / cw; overlayPlayerView.scaleY = 1f / ch
+            overlayPlayerView.translationX = (0.5f - overlayCropRect.centerX()) * (bw / cw)
+            overlayPlayerView.translationY = (0.5f - overlayCropRect.centerY()) * (bh / ch)
+        } else { overlayPlayerView.scaleX = 1f; overlayPlayerView.scaleY = 1f; overlayPlayerView.translationX = 0f; overlayPlayerView.translationY = 0f }
     }
 private fun startGalleryService(uri: Uri) { isBusyYouTube = true; updateNextButtonState(); ytProgressLayout.visibility = View.VISIBLE; ytProgressBar.progress = 5; tvYtStatus.text = "Importing..."; attachServiceListener(); ContextCompat.startForegroundService(this, Intent(this, VideoTaskService::class.java).apply { action = VideoTaskService.ACTION_GALLERY; putExtra("uri", uri.toString()) }) }
     private fun fetchQualitiesAndShowDialog(rawUrl: String) {
@@ -762,7 +778,7 @@ private fun startGalleryService(uri: Uri) { isBusyYouTube = true; updateNextButt
     private fun copyTextToClipboard(l: String, t: String) { (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(l, t)) }
 
     private fun cleanStorageDirectly() {
-        exoPlayer?.stop(); overlayExoPlayer?.stop(); releaseMusicPreview()
+        exoPlayer?.stop(); overlayExoPlayer?.stop(); releaseMusicPreview(); thumbCache.clear()
         ProjectStore.getProjects(this).toList().forEach { ProjectStore.deleteProject(this, it.filePath) }
         val freed = StorageHelper.clearEverything(this)
         currentProjectPath = ""; selectedVideoUri = null; currentYtTitle = ""; currentYtDesc = ""; loadedYoutubeUrl = ""; etYoutubeUrl.setText("")
@@ -772,15 +788,20 @@ private fun startGalleryService(uri: Uri) { isBusyYouTube = true; updateNextButt
         overlayImageView.visibility = View.GONE; overlayPlayerView.visibility = View.GONE; tvOverlayMediaName.text = "No overlay media selected"
         musicUri = null; tvMusicName.text = "No music selected"
         previewSection.visibility = View.GONE; btnSaveToGallery.visibility = View.GONE; btnShareVideo.visibility = View.GONE
-        updateStorageUi(); updateNextButtonState(); refreshProjectsTab()
+        updateStorageUi(); updateNextButtonState(); if (tabProjectsContainer.visibility == View.VISIBLE) refreshProjectsTab()
         toast("${StorageHelper.formatBytes(freed)} + All Projects cleared!")
     }
 
-    private fun updateStorageUi() { tvStorageInfo.text = "Create By Chandu • ${StorageHelper.formatBytes(StorageHelper.getTotalAppMediaBytes(this))}" }
-    private fun resetAllAdjustments() { seekBrightness.progress = 100; seekContrast.progress = 100; seekSaturation.progress = 100; seekLightness.progress = 100; seekShadows.progress = 50; seekHighlights.progress = 50; seekWarmth.progress = 50; seekTint.progress = 50; seekHue.progress = 180; seekVideoVol.progress = 100; seekMusicVol.progress = 80; applyPreviewVolume(); if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) applyLiveColorPreview() else schedulePreviewRefresh(true) }
+    private fun updateStorageUi() {
+        bgExecutor.execute {
+            val txt = "Create By Chandu • ${StorageHelper.formatBytes(StorageHelper.getTotalAppMediaBytes(this))}"
+            mainHandler.post { if (!isFinishing && !isDestroyed) tvStorageInfo.text = txt }
+        }
+    }
+    private fun resetAllAdjustments() { seekBrightness.progress = 100; seekContrast.progress = 100; seekSaturation.progress = 100; seekVideoVol.progress = 100; seekMusicVol.progress = 80; applyPreviewVolume(); if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) applyLiveColorPreview() else schedulePreviewRefresh(true) }
     private fun applyPreset(p: AdjustPreset) {
-        isCompareBefore = false; updateCompareUi(); seekBrightness.progress = p.brightness; seekContrast.progress = p.contrast; seekSaturation.progress = p.saturation; seekLightness.progress = 100
-        seekShadows.progress = 50; seekHighlights.progress = 50; seekWarmth.progress = 50; seekTint.progress = 50; seekHue.progress = 180; seekVideoVol.progress = p.videoVolume; seekMusicVol.progress = p.musicVolume
+        isCompareBefore = false; updateCompareUi(); seekBrightness.progress = p.brightness; seekContrast.progress = p.contrast; seekSaturation.progress = p.saturation
+        seekVideoVol.progress = p.videoVolume; seekMusicVol.progress = p.musicVolume
         tvVideoVolVal.text = "Original Video Volume (Boost up to 300%): ${p.videoVolume}%"; tvMusicVolVal.text = "Music Volume: ${p.musicVolume}%"; applyPreviewVolume()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) applyLiveColorPreview() else schedulePreviewRefresh(true)
     }
@@ -797,19 +818,27 @@ private fun startGalleryService(uri: Uri) { isBusyYouTube = true; updateNextButt
     private fun formatShortTime(ms: Long) = String.format(Locale.US, "%02d:%02d", (ms / 1000L) / 60L, (ms / 1000L) % 60L)
 
     private fun onVideoPicked(uri: Uri) {
-        selectedVideoUri = uri; val ret = MediaMetadataRetriever()
-        try {
-            ret.setDataSource(this, uri); videoDurationMs = ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-            val w = ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 1080; val h = ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 1920
-            val rot = ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
-            if (rot == 90 || rot == 270) { videoWidth = h; videoHeight = w } else { videoWidth = w; videoHeight = h }
-            val br = ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull() ?: 0
-            videoBitrate = if (br > 0) br.coerceIn(4_000_000, 22_000_000) else if (videoWidth * videoHeight >= 2_073_600) 10_000_000 else 6_000_000
-        } catch (e: Exception) { toast("Video error: ${e.message}"); return } finally { try { ret.release() } catch (_: Exception) {} }
-        if (videoDurationMs <= EXACT_CUT_MS) { toast("Video 5s se bada hona chahiye!"); previewSection.visibility = View.GONE; return }
-        val sum = "Before: ${formatShortTime(videoDurationMs)}  →  After 5s Cut: ${formatShortTime(max(0L, videoDurationMs - EXACT_CUT_MS))}"
-        tvDurationCompare.text = sum; tvVideoInfo.text = "$sum (${videoWidth}x${videoHeight})"; btnYtMetaIcon.visibility = if (currentYtTitle.isNotEmpty() || currentYtDesc.isNotEmpty()) View.VISIBLE else View.GONE
-        adjustPlayerPreviewHeight(); isCompareBefore = false; updateCompareUi(); previewSection.visibility = View.VISIBLE; btnSaveToGallery.visibility = View.VISIBLE; btnShareVideo.visibility = View.VISIBLE; refreshPreview(true)
+        selectedVideoUri = uri
+        bgExecutor.execute {
+            val ret = MediaMetadataRetriever(); var dur = 0L; var vw = 1080; var vh = 1920; var vbr = 8_000_000; var errMsg: String? = null
+            try {
+                ret.setDataSource(this, uri); dur = ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                val w = ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 1080; val h = ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 1920
+                val rot = ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                if (rot == 90 || rot == 270) { vw = h; vh = w } else { vw = w; vh = h }
+                val br = ret.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull() ?: 0
+                vbr = if (br > 0) br.coerceIn(4_000_000, 22_000_000) else if (vw * vh >= 2_073_600) 10_000_000 else 6_000_000
+            } catch (e: Exception) { errMsg = e.message ?: "Error" } finally { try { ret.release() } catch (_: Exception) {} }
+            mainHandler.post {
+                if (isFinishing || isDestroyed || selectedVideoUri != uri) return@post
+                if (errMsg != null) { toast("Video error: $errMsg"); return@post }
+                videoDurationMs = dur; videoWidth = vw; videoHeight = vh; videoBitrate = vbr
+                if (videoDurationMs <= EXACT_CUT_MS) { toast("Video 5s se bada hona chahiye!"); previewSection.visibility = View.GONE; return@post }
+                val sum = "Before: ${formatShortTime(videoDurationMs)}  →  After 5s Cut: ${formatShortTime(max(0L, videoDurationMs - EXACT_CUT_MS))}"
+                tvDurationCompare.text = sum; tvVideoInfo.text = "$sum (${videoWidth}x${videoHeight})"; btnYtMetaIcon.visibility = if (currentYtTitle.isNotEmpty() || currentYtDesc.isNotEmpty()) View.VISIBLE else View.GONE
+                adjustPlayerPreviewHeight(); isCompareBefore = false; updateCompareUi(); previewSection.visibility = View.VISIBLE; btnSaveToGallery.visibility = View.VISIBLE; btnShareVideo.visibility = View.VISIBLE; refreshPreview(true)
+            }
+        }
     }
 
     private fun updateCompareUi() {
@@ -823,7 +852,7 @@ private fun startGalleryService(uri: Uri) { isBusyYouTube = true; updateNextButt
         p.setMediaItem(if (isCompareBefore) MediaItem.fromUri(uri) else buildClippedMediaItem(uri)); p.seekTo(pos); p.prepare(); applyPreviewVolume(); p.playWhenReady = play
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) applyLiveColorPreview()
         overlayExoPlayer?.let { op -> if (!isCompareBefore && overlayVidUri != null && pos < overlayVidDurMs) { op.seekTo(pos); if (play) op.play() else op.pause() } else op.pause() }
-        syncOverlayLayer(true)
+        syncOverlayLayer(true, true)
     }
     private fun buildClippedMediaItem(uri: Uri) = MediaItem.Builder().setUri(uri).setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setStartPositionMs(EXACT_CUT_MS).build()).build()
     private fun prepareMusicPreview(uri: Uri) { releaseMusicPreview(); try { val mp = MediaPlayer().apply { setDataSource(this@MainActivity, uri); isLooping = true; prepare() }; val v = (seekMusicVol.progress / 100f).coerceAtMost(1f); mp.setVolume(v, v); musicPreviewPlayer = mp; if (exoPlayer?.isPlaying == true && !isCompareBefore) mp.start() } catch (_: Exception) { releaseMusicPreview() } }
@@ -831,13 +860,11 @@ private fun startGalleryService(uri: Uri) { isBusyYouTube = true; updateNextButt
     private fun releaseMusicPreview() { try { musicPreviewPlayer?.stop(); musicPreviewPlayer?.release() } catch (_: Exception) {}; musicPreviewPlayer = null }
 
     private fun buildColorEffects(): List<Effect> {
-        val list = mutableListOf<Effect>(); val sh = (seekShadows.progress - 50) / 100f; val hi = (seekHighlights.progress - 50) / 100f
-        val br = ((seekBrightness.progress - 100) / 150f) + sh * 0.25f; if (abs(br) > 0.005f) list.add(Brightness(br.coerceIn(-0.8f, 0.8f)))
-        val ct = ((seekContrast.progress - 100) / 120f) - sh * 0.15f + hi * 0.18f; if (abs(ct) > 0.005f) list.add(Contrast(ct.coerceIn(-0.8f, 0.8f)))
-        val sat = (seekSaturation.progress - 100).toFloat(); val lt = ((seekLightness.progress - 100) * 0.6f) + hi * 28f + sh * 12f; val hue = (seekHue.progress - 180).toFloat()
-        if (abs(sat) > 0.1f || abs(lt) > 0.1f || abs(hue) > 0.1f) list.add(HslAdjustment.Builder().adjustHue(hue).adjustSaturation(sat).adjustLightness(lt.coerceIn(-100f, 100f)).build())
-        val wm = (seekWarmth.progress - 50) / 140f; val tn = (seekTint.progress - 50) / 140f
-        if (abs(wm) > 0.005f || abs(tn) > 0.005f) list.add(RgbAdjustment.Builder().setRedScale((1f + wm + tn * 0.35f).coerceIn(0.4f, 1.6f)).setGreenScale((1f - tn * 0.65f).coerceIn(0.4f, 1.6f)).setBlueScale((1f - wm + tn * 0.35f).coerceIn(0.4f, 1.6f)).build())
+        val list = mutableListOf<Effect>()
+        val br = (seekBrightness.progress - 100) / 150f; if (abs(br) > 0.005f) list.add(Brightness(br.coerceIn(-0.8f, 0.8f)))
+        val ct = (seekContrast.progress - 100) / 120f; if (abs(ct) > 0.005f) list.add(Contrast(ct.coerceIn(-0.8f, 0.8f)))
+        val sat = (seekSaturation.progress - 100).toFloat()
+        if (abs(sat) > 0.1f) list.add(HslAdjustment.Builder().adjustSaturation(sat).build())
         return list
     }
 
@@ -951,7 +978,7 @@ private fun startGalleryService(uri: Uri) { isBusyYouTube = true; updateNextButt
     override fun onDestroy() {
         super.onDestroy(); VideoTaskService.listener = null; stopProgressPolling(); previewRefreshRunnable?.let { mainHandler.removeCallbacks(it) }; hideTimePopupRunnable?.let { mainHandler.removeCallbacks(it) }
         try { activeTransformer?.cancel() } catch (_: Exception) {}; try { loudnessEnhancer?.release() } catch (_: Exception) {}; try { overlayLoudness?.release() } catch (_: Exception) {}
-        overlayCroppedBmp?.recycle(); overlayCroppedBmp = null; exoPlayer?.release(); exoPlayer = null; overlayExoPlayer?.release(); overlayExoPlayer = null; releaseMusicPreview(); bgExecutor.shutdownNow()
+        overlayCroppedBmp?.recycle(); overlayCroppedBmp = null; thumbCache.clear(); exoPlayer?.release(); exoPlayer = null; overlayExoPlayer?.release(); overlayExoPlayer = null; releaseMusicPreview(); bgExecutor.shutdownNow()
     }
 
     private class VolumeAudioProcessor(private val volume: Float) : BaseAudioProcessor() {
