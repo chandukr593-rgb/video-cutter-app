@@ -7,7 +7,10 @@ android {
     namespace = "com.videocutter.app"
     compileSdk = 34
 
-    val autoRunNum = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
+    val runNum = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 44
+    val autoCode = 100 + runNum
+    val vIdx = maxOf(1, runNum - 43)
+    val shortName = "${1 + vIdx / 10}.${vIdx % 10}"
 
     signingConfigs {
         getByName("debug") {
@@ -25,8 +28,8 @@ android {
         applicationId = "com.videocutter.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = autoRunNum
-        versionName = "1.$autoRunNum"
+        versionCode = autoCode
+        versionName = shortName
         ndk {
             abiFilters += "arm64-v8a"
         }
