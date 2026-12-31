@@ -6,7 +6,6 @@ import android.content.*
 import android.content.pm.PackageManager
 import android.graphics.*
 import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.GradientDrawable
 import android.media.*
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
@@ -104,10 +103,12 @@ class MainActivity : AppCompatActivity() {
     private var seekTextStroke: SeekBar? = null; private var tvTextStrokeVal: TextView? = null
     private var spinnerStrokeColor: Spinner? = null
     private var seekTextAlpha: SeekBar? = null; private var tvTextAlphaVal: TextView? = null
+    private var seekStrokeAlpha: SeekBar? = null; private var tvStrokeAlphaVal: TextView? = null
     private var alightRulerView: AlightRulerView? = null
     private var textStrokeWidthPx = 4f
     private var textStrokeColorIdx = 0
     private var textOpacityPct = 100
+    private var strokeOpacityPct = 100
 
     private var selectedVideoUri: Uri? = null; private var currentProjectPath = ""; private var lastExportedGalleryFile: File? = null
     private var loadedYoutubeUrl = ""; private var isBusyYouTube = false; private var ignoreNextPresetSelect = true
@@ -266,7 +267,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupEnhancedUi() {
-        // 1. Color Adjust & Presets heading with styled '&' logo badge
         firstTitleView(headerAdjust, arrowAdjust)?.let { tv ->
             val sb = SpannableStringBuilder("Color Adjust  &  Presets")
             val ampIdx = sb.indexOf("&")
@@ -277,13 +277,9 @@ class MainActivity : AppCompatActivity() {
             tv.text = sb
         }
 
-        // 2. Text & Overlay heading
         firstTitleView(headerOverlay, arrowOverlay)?.text = "Text & Overlay"
-
-        // Hide Text Background toggle switch (box stays ALWAYS ON)
         findByName<View>("switchTextBg")?.visibility = View.GONE
 
-        // Single Photo / Video picker button
         btnPickOverlayMedia = findByName<Button>("btnPickOverlayMedia")
         if (btnPickOverlayMedia == null) {
             val oldImg = findByName<Button>("btnPickOverlayImg")
@@ -298,14 +294,12 @@ class MainActivity : AppCompatActivity() {
             btnPickOverlayMedia?.text = "Pick Photo / Video"
         }
 
-        // Add Alight Motion tick ruler inside overlayTouchPad
         alightRulerView = AlightRulerView(this).apply {
             layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
             visibility = View.GONE
         }
         overlayTouchPad.addView(alightRulerView, 0)
 
-        // Check if XML already has sub-tabs or needs clean programmatic sub-sections (Overlay open, Text closed)
         val xmlSubOv = findByName<View>("contentSubOverlay")
         val xmlSubTxt = findByName<View>("contentSubText")
         if (xmlSubOv == null || xmlSubTxt == null) {
@@ -326,17 +320,22 @@ class MainActivity : AppCompatActivity() {
             val txtBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; setPadding(0, 8, 0, 4) }
             txtBox.addView(etOverlayText); txtBox.addView(spinnerTextColor); txtBox.addView(tvTextSizeVal); txtBox.addView(seekTextSize)
 
-            // Add Text Stroke (Size + Color) & Text Opacity inside Text section
+            val tvTxtAlp = TextView(this).apply { text = "Text Opacity: 100%"; setTextColor(Color.parseColor("#E2E8F0")); textSize = 12f; setPadding(0, 10, 0, 2) }
+            val sbTxtAlp = SeekBar(this).apply { max = 100; progress = 100 }
             val tvStrk = TextView(this).apply { text = "Text Stroke: 4"; setTextColor(Color.parseColor("#E2E8F0")); textSize = 12f; setPadding(0, 10, 0, 2) }
             val sbStrk = SeekBar(this).apply { max = 20; progress = 4 }
             val spStrkCol = Spinner(this).apply {
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (38 * resources.displayMetrics.density).roundToInt()).apply { topMargin = 4 }
             }
-            val tvTxtAlp = TextView(this).apply { text = "Text Opacity: 100%"; setTextColor(Color.parseColor("#E2E8F0")); textSize = 12f; setPadding(0, 10, 0, 2) }
-            val sbTxtAlp = SeekBar(this).apply { max = 90; progress = 90 }
-            txtBox.addView(tvStrk); txtBox.addView(sbStrk); txtBox.addView(spStrkCol); txtBox.addView(tvTxtAlp); txtBox.addView(sbTxtAlp)
-            tvTextStrokeVal = tvStrk; seekTextStroke = sbStrk; spinnerStrokeColor = spStrkCol
+            val tvStrkAlp = TextView(this).apply { text = "Stroke Opacity: 100%"; setTextColor(Color.parseColor("#E2E8F0")); textSize = 12f; setPadding(0, 10, 0, 2) }
+            val sbStrkAlp = SeekBar(this).apply { max = 100; progress = 100 }
+            txtBox.addView(tvTxtAlp); txtBox.addView(sbTxtAlp)
+            txtBox.addView(tvStrk); txtBox.addView(sbStrk); txtBox.addView(spStrkCol)
+            txtBox.addView(tvStrkAlp); txtBox.addView(sbStrkAlp)
+
             tvTextAlphaVal = tvTxtAlp; seekTextAlpha = sbTxtAlp
+            tvTextStrokeVal = tvStrk; seekTextStroke = sbStrk; spinnerStrokeColor = spStrkCol
+            tvStrokeAlphaVal = tvStrkAlp; seekStrokeAlpha = sbStrkAlp
 
             btnOvTab.setOnClickListener {
                 ovBox.visibility = View.VISIBLE; txtBox.visibility = View.GONE
@@ -354,9 +353,15 @@ class MainActivity : AppCompatActivity() {
             seekTextStroke = findByName("seekTextStroke"); tvTextStrokeVal = findByName("tvTextStrokeVal")
             spinnerStrokeColor = findByName("spinnerStrokeColor")
             seekTextAlpha = findByName("seekTextAlpha"); tvTextAlphaVal = findByName("tvTextAlphaVal")
+            seekStrokeAlpha = findByName("seekStrokeAlpha"); tvStrokeAlphaVal = findByName("tvStrokeAlphaVal")
+            if (seekStrokeAlpha == null && xmlSubTxt is ViewGroup) {
+                val tvStrkAlp = TextView(this).apply { text = "Stroke Opacity: 100%"; setTextColor(Color.parseColor("#E2E8F0")); textSize = 12f; setPadding(0, 10, 0, 2) }
+                val sbStrkAlp = SeekBar(this).apply { max = 100; progress = 100 }
+                xmlSubTxt.addView(tvStrkAlp); xmlSubTxt.addView(sbStrkAlp)
+                tvStrokeAlphaVal = tvStrkAlp; seekStrokeAlpha = sbStrkAlp
+            }
         }
 
-        // 3. Sound & Background Music 2 options
         firstTitleView(headerMusic, arrowMusic)?.text = "Sound & Background Music"
         if (findByName<View>("contentSubSound") == null) {
             val musRow = btnPickMusic.parent as? View
@@ -647,7 +652,6 @@ class MainActivity : AppCompatActivity() {
         seekTint.setOnSeekBarChangeListener(onColorSeek { tvTintVal.text = "Tint: ${it - 50}" })
         seekHue.setOnSeekBarChangeListener(onColorSeek { tvHueVal.text = "Hue: ${it - 180}°" })
 
-        // ALIGHT MOTION MOVE & RULER RESIZE PAD (Scroll-locked so page never scrolls up/down)
         btnModeMove.setOnClickListener { isMoveMode = true; updateTransformModeUi() }
         btnModeSize.setOnClickListener { isMoveMode = false; updateTransformModeUi() }
         var lastPadX = 0f; var lastPadY = 0f
@@ -699,6 +703,14 @@ class MainActivity : AppCompatActivity() {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) { tvTextSizeVal.text = "Text Size: ${p + 16}"; syncOverlayLayer(true) }
             override fun onStartTrackingTouch(sb: SeekBar?) {}; override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
+        seekTextAlpha?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                textOpacityPct = if ((sb?.max ?: 100) == 90) p + 10 else p
+                tvTextAlphaVal?.text = "Text Opacity: $textOpacityPct%"
+                syncOverlayLayer(true)
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}; override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
         seekTextStroke?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) { textStrokeWidthPx = p.toFloat(); tvTextStrokeVal?.text = "Text Stroke: $p"; syncOverlayLayer(true) }
             override fun onStartTrackingTouch(sb: SeekBar?) {}; override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -707,8 +719,12 @@ class MainActivity : AppCompatActivity() {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) { textStrokeColorIdx = pos; syncOverlayLayer(true) }
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
-        seekTextAlpha?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) { textOpacityPct = p + 10; tvTextAlphaVal?.text = "Text Opacity: $textOpacityPct%"; syncOverlayLayer(true) }
+        seekStrokeAlpha?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                strokeOpacityPct = p
+                tvStrokeAlphaVal?.text = "Stroke Opacity: $strokeOpacityPct%"
+                syncOverlayLayer(true)
+            }
             override fun onStartTrackingTouch(sb: SeekBar?) {}; override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
         seekOverlayAlpha.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -784,15 +800,18 @@ class MainActivity : AppCompatActivity() {
         syncOverlayLayer(true)
     }
 
-    private fun renderTextStickerBitmap(text: String, textSizePx: Float, alphaInt: Int): Bitmap {
+    private fun renderTextStickerBitmap(text: String, textSizePx: Float): Bitmap {
+        val textAlphaInt = ((textOpacityPct / 100f) * 255f).roundToInt().coerceIn(0, 255)
+        val strokeAlphaInt = ((strokeOpacityPct / 100f) * 255f).roundToInt().coerceIn(0, 255)
+        val boxAlphaInt = ((max(textOpacityPct, strokeOpacityPct) / 100f) * 166f).roundToInt().coerceIn(0, 170)
         val strokePx = textStrokeWidthPx * (textSizePx / 28f)
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = textColorValues[spinnerTextColor.selectedItemPosition]; textSize = textSizePx
-            typeface = Typeface.DEFAULT_BOLD; alpha = alphaInt
+            typeface = Typeface.DEFAULT_BOLD; alpha = textAlphaInt
         }
         val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = strokeColorValues[textStrokeColorIdx.coerceIn(strokeColorValues.indices)]
-            textSize = textSizePx; typeface = Typeface.DEFAULT_BOLD; alpha = alphaInt
+            textSize = textSizePx; typeface = Typeface.DEFAULT_BOLD; alpha = strokeAlphaInt
             style = Paint.Style.STROKE; strokeWidth = strokePx; strokeJoin = Paint.Join.ROUND
         }
         val lines = text.split("\n"); var maxW = 10f; lines.forEach { maxW = max(maxW, fillPaint.measureText(it)) }
@@ -800,11 +819,13 @@ class MainActivity : AppCompatActivity() {
         val bw = (maxW + padX * 2f).roundToInt().coerceAtLeast(16)
         val bh = (fillPaint.fontSpacing * lines.size + padY * 2f).roundToInt().coerceAtLeast(16)
         val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888); val c = Canvas(bmp)
-        c.drawRoundRect(RectF(0f, 0f, bw.toFloat(), bh.toFloat()), 16f, 16f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; alpha = (alphaInt * 0.65f).roundToInt() })
+        if (boxAlphaInt > 0) {
+            c.drawRoundRect(RectF(0f, 0f, bw.toFloat(), bh.toFloat()), 16f, 16f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; alpha = boxAlphaInt })
+        }
         var curY = padY - fillPaint.ascent()
         lines.forEach {
-            if (strokePx > 0.2f) c.drawText(it, padX, curY, strokePaint)
-            c.drawText(it, padX, curY, fillPaint)
+            if (strokePx > 0.2f && strokeAlphaInt > 0) c.drawText(it, padX, curY, strokePaint)
+            if (textAlphaInt > 0) c.drawText(it, padX, curY, fillPaint)
             curY += fillPaint.fontSpacing
         }
         return bmp
@@ -822,8 +843,7 @@ class MainActivity : AppCompatActivity() {
         if (updateContent) {
             if (text.isNotEmpty()) {
                 val ts = (seekTextSize.progress + 16) * 0.95f
-                val alphaInt = ((textOpacityPct / 100f) * 255f).roundToInt().coerceIn(25, 255)
-                val sticker = renderTextStickerBitmap(text, ts, alphaInt)
+                val sticker = renderTextStickerBitmap(text, ts)
                 overlayTextView.visibility = View.VISIBLE; overlayTextView.text = ""
                 overlayTextView.background = BitmapDrawable(resources, sticker)
                 overlayTextView.layoutParams = (overlayTextView.layoutParams as FrameLayout.LayoutParams).apply { width = sticker.width; height = sticker.height }
@@ -1040,8 +1060,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (text.isNotEmpty()) {
             val ts = (seekTextSize.progress + 16) * (cw / 720f)
-            val txtAlphaInt = ((textOpacityPct / 100f) * 255f).roundToInt().coerceIn(25, 255)
-            val sticker = renderTextStickerBitmap(text, ts, txtAlphaInt)
+            val sticker = renderTextStickerBitmap(text, ts)
             val bx = (overlayNormX * cw - sticker.width / 2f).coerceIn(0f, max(0f, cw - sticker.width.toFloat()))
             val by = (overlayNormY * ch - sticker.height / 2f).coerceIn(0f, max(0f, ch - sticker.height.toFloat()))
             canvas.drawBitmap(sticker, bx, by, null); sticker.recycle()
