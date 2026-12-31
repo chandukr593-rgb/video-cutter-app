@@ -18,6 +18,7 @@ import android.text.Spanned
 import android.text.TextWatcher
 import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
+import android.util.AttributeSet
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
@@ -28,6 +29,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.media3.common.*
@@ -98,7 +100,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnCancelExport: Button; private lateinit var progressBar: ProgressBar; private lateinit var tvProgress: TextView
     private lateinit var btnSaveToGallery: Button; private lateinit var btnShareVideo: Button
 
-    // Dynamic / Enhanced UI Controls
     private var btnPickOverlayMedia: Button? = null
     private var seekTextStroke: SeekBar? = null; private var tvTextStrokeVal: TextView? = null
     private var spinnerStrokeColor: Spinner? = null
@@ -1246,5 +1247,35 @@ class MainActivity : AppCompatActivity() {
             while (inputBuffer.remaining() >= 2) out.putShort((inputBuffer.getShort() * volume).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort())
             out.flip()
         }
+    }
+}
+
+class StrokeTextView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = android.R.attr.textViewStyle
+) : AppCompatTextView(context, attrs, defStyleAttr) {
+    private var strokeCol = Color.BLACK
+    private var strokeW = 0f
+
+    fun setStroke(color: Int, widthPx: Float) {
+        strokeCol = color
+        strokeW = widthPx
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (strokeW > 0.2f && text.isNotEmpty()) {
+            val origColor = currentTextColor
+            val p = paint
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = strokeW
+            p.strokeJoin = Paint.Join.ROUND
+            setTextColor(strokeCol)
+            super.onDraw(canvas)
+            p.style = Paint.Style.FILL
+            setTextColor(origColor)
+        }
+        super.onDraw(canvas)
     }
 }
