@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.*
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.*
 import android.graphics.drawable.BitmapDrawable
 import android.media.*
@@ -110,7 +111,7 @@ class MainActivity : AppCompatActivity() {
     private var overlayImgUri: Uri? = null; private var overlayVidUri: Uri? = null; private var overlayVidDurMs = 0L
     private var overlaySrcW = 1080; private var overlaySrcH = 1080; private var overlayCropRect = RectF(0f, 0f, 1f, 1f)
     private var selectedRatioLabel = "Free"; private var overlayCroppedBmp: Bitmap? = null
-    private var overlayNormX = 0.5f; private var overlayNormY = 0.5f; private var overlayScale = 0.35f; private var musicUri: Uri? = null
+    private var overlayNormX = 0.5f; private var overlayNormY = 0.5f; private var overlayScale = 0.35f; private var isMoveMode = true; private var musicUri: Uri? = null
 
     private var exoPlayer: ExoPlayer? = null; private var overlayExoPlayer: ExoPlayer? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null; private var overlayLoudness: LoudnessEnhancer? = null
@@ -160,7 +161,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 } catch (_: Exception) {}
             }
-            setupListeners(); updateStorageUi(); updateNextButtonState(); refreshProjectsTab(); updateRatioButtonsUi()
+            setupListeners(); updateStorageUi(); updateNextButtonState(); refreshProjectsTab(); updateRatioButtonsUi(); updateTransformModeUi()
             val openPath = intent?.getStringExtra("open_project_path") ?: ProjectStore.getLastProjectPath(this)
             if (!openPath.isNullOrEmpty()) loadProjectByPath(openPath)
         } catch (e: Exception) {
@@ -253,14 +254,20 @@ private fun setupEnhancedUi() {
 
         val existingRuler = findAlightRuler(contentOverlay); detach(existingRuler)
         alightRulerView = (existingRuler ?: AlightRulerView(this)).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(64)).apply { topMargin = dp(6) }
-            visibility = View.VISIBLE; setScaleValue(overlayScale)
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            visibility = View.GONE; setScaleValue(overlayScale)
             onScaleDrag = { s -> overlayScale = s; syncOverlayLayer(false) }
         }
-        safeRow(btnModeMove, contentOverlay)?.visibility = View.GONE; btnModeMove.visibility = View.GONE; btnModeSize.visibility = View.GONE
+
+        val modeTarget = safeRow(btnModeMove, contentOverlay)
+        if (modeTarget is LinearLayout) {
+            modeTarget.removeAllViews()
+            modeTarget.addView(btnModeSize, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) })
+            modeTarget.addView(btnModeMove, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(6) })
+        }
 
         val pickTarget = safeRow(btnPickOverlayMedia, contentOverlay)
-        listOfNotNull(pickTarget, tvOverlayMediaName, tvOverlayVolVal, seekOverlayVideoVol, tvOverlayTransformInfo, overlayTouchPad, tvOverlayAlphaVal, seekOverlayAlpha, etOverlayText, spinnerTextColor, tvTextSizeVal, seekTextSize).forEach { detach(it) }
+        listOfNotNull(pickTarget, tvOverlayMediaName, tvOverlayVolVal, seekOverlayVideoVol, modeTarget, tvOverlayTransformInfo, overlayTouchPad, tvOverlayAlphaVal, seekOverlayAlpha, etOverlayText, spinnerTextColor, tvTextSizeVal, seekTextSize).forEach { detach(it) }
         contentOverlay.removeAllViews()
 
         val ovBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(4), 0, dp(4)) }
@@ -277,12 +284,12 @@ private fun setupEnhancedUi() {
             ratioRow.addView(b)
             if (lbl != "✂️") ratioButtons.add(lbl to b) else { b.setBackgroundColor(Color.parseColor("#0284C7")); b.setTextColor(Color.WHITE) }
         }
-        ovBox.addView(ratioRow); ovBox.addView(tvOverlayVolVal); ovBox.addView(seekOverlayVideoVol); ovBox.addView(tvOverlayTransformInfo)
-        overlayTouchPad.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(128)).apply { topMargin = dp(4) }
-        tvTouchPadHint.visibility = View.VISIBLE; tvTouchPadHint.text = "Move (X / Y) — Swipe here"
-        ovBox.addView(overlayTouchPad)
-        ovBox.addView(TextView(this).apply { text = "Size (0% Hide ↔ 300% Big):"; setTextColor(Color.parseColor("#94A3B8")); textSize = 11f; setPadding(0, dp(6), 0, 0) })
-        ovBox.addView(alightRulerView); ovBox.addView(tvOverlayAlphaVal); ovBox.addView(seekOverlayAlpha)
+        ovBox.addView(ratioRow); ovBox.addView(tvOverlayVolVal); ovBox.addView(seekOverlayVideoVol)
+        modeTarget?.let { ovBox.addView(it) }
+        ovBox.addView(tvOverlayTransformInfo)
+        overlayTouchPad.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(115)).apply { topMargin = dp(4) }
+        overlayTouchPad.addView(alightRulerView, 0)
+        ovBox.addView(overlayTouchPad); ovBox.addView(tvOverlayAlphaVal); ovBox.addView(seekOverlayAlpha)
 
         val btnTxtTab = makeSubTabButton("▶  TEXT")
         val txtBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; setPadding(0, dp(8), 0, dp(4)) }
@@ -320,12 +327,23 @@ private fun setupEnhancedUi() {
         contentMusic.addView(sndBox); contentMusic.addView(btnMusTab); contentMusic.addView(musBox)
     }
 
+    private fun updateTransformModeUi() {
+        btnModeSize.backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (!isMoveMode) "#22D3EE" else "#334155"))
+        btnModeSize.setTextColor(Color.parseColor(if (!isMoveMode) "#000000" else "#FFFFFF")); btnModeSize.text = "⤢ Size"
+        btnModeMove.backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (isMoveMode) "#22D3EE" else "#334155"))
+        btnModeMove.setTextColor(Color.parseColor(if (isMoveMode) "#000000" else "#FFFFFF")); btnModeMove.text = "✥ Move (X / Y)"
+        alightRulerView?.visibility = if (isMoveMode) View.GONE else View.VISIBLE
+        alightRulerView?.setScaleValue(overlayScale)
+        tvTouchPadHint.visibility = if (isMoveMode) View.VISIBLE else View.GONE
+        tvTouchPadHint.text = "Swipe here to move layer (X / Y)"
+    }
+
     private fun updateRatioButtonsUi() = ratioButtons.forEach { (l, b) -> val s = l == selectedRatioLabel; b.setBackgroundColor(Color.parseColor(if (s) "#22D3EE" else "#1E293B")); b.setTextColor(Color.parseColor(if (s) "#000000" else "#E2E8F0")) }
     private fun ratioValueForLabel(lbl: String) = when (lbl) { "1:1" -> 1f; "9:16" -> 9f / 16f; "16:9" -> 16f / 9f; "4:5" -> 4f / 5f; else -> 0f }
 
     private fun onRatioButtonClicked(lbl: String) {
         if (lbl != "✂️") { selectedRatioLabel = lbl; updateRatioButtonsUi() }
-        if (overlayImgUri == null && overlayVidUri == null) { toast("Ratio $selectedRatioLabel set! Pehle Photo/Video Overlay chunein."); return }
+        if (overlayImgUri == null && overlayVidUri == null) return
         openOverlayCropDialog(selectedRatioLabel)
     }
 
@@ -551,11 +569,18 @@ private fun setupEnhancedUi() {
         seekTint.setOnSeekBarChangeListener(onColorSeek { tvTintVal.text = "Tint: ${it - 50}" })
         seekHue.setOnSeekBarChangeListener(onColorSeek { tvHueVal.text = "Hue: ${it - 180}°" })
 
+        btnModeSize.setOnClickListener { isMoveMode = false; updateTransformModeUi() }
+        btnModeMove.setOnClickListener { isMoveMode = true; updateTransformModeUi() }
         var lastPadX = 0f; var lastPadY = 0f
         overlayTouchPad.setOnTouchListener { v, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { v.parent?.requestDisallowInterceptTouchEvent(true); lastPadX = ev.x; lastPadY = ev.y; true }
-                MotionEvent.ACTION_MOVE -> { v.parent?.requestDisallowInterceptTouchEvent(true); val dx = ev.x - lastPadX; val dy = ev.y - lastPadY; lastPadX = ev.x; lastPadY = ev.y; overlayNormX = (overlayNormX + dx / max(100f, v.width.toFloat())).coerceIn(0f, 1f); overlayNormY = (overlayNormY + dy / max(100f, v.height.toFloat())).coerceIn(0f, 1f); syncOverlayLayer(false); true }
+                MotionEvent.ACTION_MOVE -> {
+                    v.parent?.requestDisallowInterceptTouchEvent(true); val dx = ev.x - lastPadX; val dy = ev.y - lastPadY; lastPadX = ev.x; lastPadY = ev.y
+                    if (isMoveMode) { overlayNormX = (overlayNormX + dx / max(100f, v.width.toFloat())).coerceIn(0f, 1f); overlayNormY = (overlayNormY + dy / max(100f, v.height.toFloat())).coerceIn(0f, 1f) }
+                    else { overlayScale = (overlayScale + (dx / max(150f, v.width.toFloat())) * if (overlayScale > 1f) 1.5f else 1f).coerceIn(0f, 3f); alightRulerView?.setScaleValue(overlayScale) }
+                    syncOverlayLayer(false); true
+                }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { v.parent?.requestDisallowInterceptTouchEvent(false); true }
                 else -> true
             }
