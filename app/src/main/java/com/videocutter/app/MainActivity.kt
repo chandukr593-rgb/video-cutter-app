@@ -110,6 +110,7 @@ class MainActivity : AppCompatActivity() {
 
     private var overlayImgUri: Uri? = null; private var overlayVidUri: Uri? = null; private var overlayVidDurMs = 0L
     private var overlaySrcW = 1080; private var overlaySrcH = 1080; private var overlayCropRect = RectF(0f, 0f, 1f, 1f)
+    private var hasSavedCropState = false; private var savedCropZoom = 1f; private var savedCropBoxNorm: RectF? = null
     private var selectedRatioLabel = "Free"; private var overlayCroppedBmp: Bitmap? = null
     private var overlayNormX = 0.5f; private var overlayNormY = 0.5f; private var overlayScale = 0.35f; private var isMoveMode = true; private var musicUri: Uri? = null
 
@@ -128,9 +129,8 @@ class MainActivity : AppCompatActivity() {
 
     private val pickVideoGalleryLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res -> res.data?.data?.let { startGalleryService(it) } }
     private val pickVideoFallbackLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { startGalleryService(it) } }
-    private val pickOverlayMediaLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { if ((contentResolver.getType(it) ?: "").startsWith("video/")) setOverlayVideo(it) else setOverlayImage(it) }
-    }
+    private val pickOverlayGalleryLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res -> res.data?.data?.let { handleOverlayMediaPicked(it) } }
+    private val pickOverlayMediaLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { handleOverlayMediaPicked(it) } }
     private val pickMusicLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { musicUri = it; tvMusicName.text = "Music: " + getDisplayName(it); prepareMusicPreview(it) } }
     private val storagePermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) startFinalExportToGallery() else toast("Storage permission chahiye") }
     private val notifPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -236,6 +236,11 @@ class MainActivity : AppCompatActivity() {
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(8) }
         setBackgroundColor(Color.parseColor("#1E293B")); setTextColor(Color.parseColor("#CBD5E1"))
     }
+    private fun makeSectionCard() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#0B1120"))
+        setPadding(dp(10), dp(10), dp(10), dp(10))
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+    }
     private fun makeLabel(t: String, topDp: Int = 8) = TextView(this).apply { text = t; setTextColor(Color.parseColor("#E2E8F0")); textSize = 12f; setPadding(0, dp(topDp), 0, dp(2)) }
 private fun setupEnhancedUi() {
         firstTitleView(headerAdjust, arrowAdjust)?.let { tv ->
@@ -243,6 +248,8 @@ private fun setupEnhancedUi() {
             if (i >= 0) { sb.setSpan(BackgroundColorSpan(Color.parseColor("#0284C7")), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); sb.setSpan(ForegroundColorSpan(Color.WHITE), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
             tv.text = sb
         }
+        listOf(tvLightnessVal, seekLightness, tvShadowsVal, seekShadows, tvHighlightsVal, seekHighlights, tvWarmthVal, seekWarmth, tvTintVal, seekTint, tvHueVal, seekHue).forEach { it.visibility = View.GONE }
+
         firstTitleView(headerOverlay, arrowOverlay)?.text = "Text & Overlay"
         findByName<View>("switchTextBg")?.visibility = View.GONE
         overlayLayerBox.clipChildren = true; overlayLayerBox.clipToPadding = true
@@ -285,27 +292,53 @@ private fun setupEnhancedUi() {
             if (lbl != "✂️") ratioButtons.add(lbl to b) else { b.setBackgroundColor(Color.parseColor("#0284C7")); b.setTextColor(Color.WHITE) }
         }
         ovBox.addView(ratioRow); ovBox.addView(tvOverlayVolVal); ovBox.addView(seekOverlayVideoVol)
-        modeTarget?.let { ovBox.addView(it) }
-        ovBox.addView(tvOverlayTransformInfo)
+        ovBox.addView(tvOverlayAlphaVal); ovBox.addView(seekOverlayAlpha)
+
+        val btnOvAdjTab = makeSubTabButton("▶  OVERLAY ADJUST (Size & X/Y)")
+        val ovAdjBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; setPadding(0, dp(6), 0, dp(4)) }
+        modeTarget?.let { ovAdjBox.addView(it) }
+        ovAdjBox.addView(tvOverlayTransformInfo)
         overlayTouchPad.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(115)).apply { topMargin = dp(4) }
         overlayTouchPad.addView(alightRulerView, 0)
-        ovBox.addView(overlayTouchPad); ovBox.addView(tvOverlayAlphaVal); ovBox.addView(seekOverlayAlpha)
+        ovAdjBox.addView(overlayTouchPad)
+        ovBox.addView(btnOvAdjTab); ovBox.addView(ovAdjBox)
 
         val btnTxtTab = makeSubTabButton("▶  TEXT")
         val txtBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; setPadding(0, dp(8), 0, dp(4)) }
-        txtBox.addView(etOverlayText); txtBox.addView(spinnerTextColor); txtBox.addView(tvTextSizeVal); txtBox.addView(seekTextSize)
+        txtBox.addView(etOverlayText)
+
+        val slidersSec = makeSectionCard()
+        slidersSec.addView(TextView(this).apply { text = "SIZE & OPACITY"; setTextColor(Color.parseColor("#22D3EE")); textSize = 11f; setTypeface(null, Typeface.BOLD); setPadding(0, 0, 0, dp(4)) })
         val tvTxtAlp = makeLabel("Text Opacity: 100%"); val sbTxtAlp = SeekBar(this).apply { max = 100; progress = 100 }
         val tvStrk = makeLabel("Text Stroke: 4"); val sbStrk = SeekBar(this).apply { max = 20; progress = 4 }
-        val spStrkCol = Spinner(this).apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)).apply { topMargin = dp(4) } }
         val tvStrkAlp = makeLabel("Stroke Opacity: 100%"); val sbStrkAlp = SeekBar(this).apply { max = 100; progress = 100 }
-        txtBox.addView(tvTxtAlp); txtBox.addView(sbTxtAlp); txtBox.addView(tvStrk); txtBox.addView(sbStrk); txtBox.addView(spStrkCol); txtBox.addView(tvStrkAlp); txtBox.addView(sbStrkAlp)
+        slidersSec.addView(tvTextSizeVal); slidersSec.addView(seekTextSize)
+        slidersSec.addView(tvTxtAlp); slidersSec.addView(sbTxtAlp)
+        slidersSec.addView(tvStrk); slidersSec.addView(sbStrk)
+        slidersSec.addView(tvStrkAlp); slidersSec.addView(sbStrkAlp)
+
+        val colorsSec = makeSectionCard()
+        colorsSec.addView(TextView(this).apply { text = "COLORS"; setTextColor(Color.parseColor("#FACC15")); textSize = 11f; setTypeface(null, Typeface.BOLD); setPadding(0, 0, 0, dp(4)) })
+        val spStrkCol = Spinner(this).apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)).apply { topMargin = dp(2) } }
+        colorsSec.addView(makeLabel("Text Color:", 2)); colorsSec.addView(spinnerTextColor)
+        colorsSec.addView(makeLabel("Stroke Color:", 6)); colorsSec.addView(spStrkCol)
+
+        txtBox.addView(slidersSec); txtBox.addView(colorsSec)
         tvTextAlphaVal = tvTxtAlp; seekTextAlpha = sbTxtAlp; tvTextStrokeVal = tvStrk; seekTextStroke = sbStrk; spinnerStrokeColor = spStrkCol; tvStrokeAlphaVal = tvStrkAlp; seekStrokeAlpha = sbStrkAlp
 
+        btnOvAdjTab.setOnClickListener {
+            val open = ovAdjBox.visibility != View.VISIBLE
+            ovAdjBox.visibility = if (open) View.VISIBLE else View.GONE
+            btnOvAdjTab.text = if (open) "▲  OVERLAY ADJUST (Size & X/Y)" else "▶  OVERLAY ADJUST (Size & X/Y)"
+            btnOvAdjTab.setBackgroundColor(Color.parseColor(if (open) "#0284C7" else "#1E293B")); btnOvAdjTab.setTextColor(Color.parseColor(if (open) "#FFFFFF" else "#CBD5E1"))
+            if (open && txtBox.visibility == View.VISIBLE) { txtBox.visibility = View.GONE; btnTxtTab.text = "▶  TEXT"; btnTxtTab.setBackgroundColor(Color.parseColor("#1E293B")); btnTxtTab.setTextColor(Color.parseColor("#CBD5E1")) }
+        }
         btnTxtTab.setOnClickListener {
             val open = txtBox.visibility != View.VISIBLE
-            ovBox.visibility = if (open) View.GONE else View.VISIBLE; txtBox.visibility = if (open) View.VISIBLE else View.GONE
-            btnTxtTab.text = if (open) "▲  TEXT (Tap for Overlay)" else "▶  TEXT"
+            txtBox.visibility = if (open) View.VISIBLE else View.GONE
+            btnTxtTab.text = if (open) "▲  TEXT" else "▶  TEXT"
             btnTxtTab.setBackgroundColor(Color.parseColor(if (open) "#0284C7" else "#1E293B")); btnTxtTab.setTextColor(Color.parseColor(if (open) "#FFFFFF" else "#CBD5E1"))
+            if (open && ovAdjBox.visibility == View.VISIBLE) { ovAdjBox.visibility = View.GONE; btnOvAdjTab.text = "▶  OVERLAY ADJUST (Size & X/Y)"; btnOvAdjTab.setBackgroundColor(Color.parseColor("#1E293B")); btnOvAdjTab.setTextColor(Color.parseColor("#CBD5E1")) }
         }
         contentOverlay.addView(ovBox); contentOverlay.addView(btnTxtTab); contentOverlay.addView(txtBox)
 
@@ -364,14 +397,10 @@ private fun setupEnhancedUi() {
     private fun openOverlayCropDialog(initRatio: String) {
         val sampleBmp = loadOverlaySampleBitmap() ?: run { toast("Overlay media load nahi hua"); return }
         var dlgRatio = initRatio
-        val cropView = OverlayCropView(this).apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(320)); setImageAndRect(sampleBmp, overlayCropRect, ratioValueForLabel(dlgRatio)) }
-        val tvZoom = makeLabel("Manual Zoom (Pinch ya Slider): 1.0x", 8)
-        val seekZoom = SeekBar(this).apply { max = 300; progress = 0 }
-        cropView.onZoomChanged = { z -> tvZoom.text = "Manual Zoom: ${String.format(Locale.US, "%.1fx", z)}"; val p = ((z - 1f) * 100f).roundToInt().coerceIn(0, 300); if (seekZoom.progress != p) seekZoom.progress = p }
-        seekZoom.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) { if (fromUser) { val z = 1f + p / 100f; cropView.setZoomScale(z); tvZoom.text = "Manual Zoom: ${String.format(Locale.US, "%.1fx", z)}" } }
-            override fun onStartTrackingTouch(sb: SeekBar?) {}; override fun onStopTrackingTouch(sb: SeekBar?) {}
-        })
+        val cropView = OverlayCropView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(340))
+            setImageAndState(sampleBmp, overlayCropRect, ratioValueForLabel(dlgRatio), hasSavedCropState, savedCropZoom, savedCropBoxNorm)
+        }
         val dlgRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(8)) }
         val dlgBtns = mutableListOf<Pair<String, Button>>()
         fun refreshBtns() = dlgBtns.forEach { (l, b) -> b.setBackgroundColor(Color.parseColor(if (l == dlgRatio) "#22D3EE" else "#1E293B")); b.setTextColor(Color.parseColor(if (l == dlgRatio) "#000000" else "#FFFFFF")) }
@@ -384,11 +413,15 @@ private fun setupEnhancedUi() {
             dlgRow.addView(b); dlgBtns.add(l to b)
         }
         refreshBtns()
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#0F172A")); setPadding(dp(14), dp(12), dp(14), dp(8)); addView(dlgRow); addView(cropView); addView(tvZoom); addView(seekZoom) }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#0F172A")); setPadding(dp(14), dp(12), dp(14), dp(8)); addView(dlgRow); addView(cropView) }
         AlertDialog.Builder(this).setTitle("Overlay Frame & Crop").setView(root)
-            .setPositiveButton("Apply Crop") { _, _ -> overlayCropRect = cropView.getNormalizedCropRect(); selectedRatioLabel = dlgRatio; updateRatioButtonsUi(); applyOverlayCropToPreview(); sampleBmp.recycle() }
-            .setNeutralButton("Reset") { _, _ -> overlayCropRect = RectF(0f, 0f, 1f, 1f); selectedRatioLabel = "Free"; updateRatioButtonsUi(); applyOverlayCropToPreview(); sampleBmp.recycle() }
-            .setNegativeButton("Cancel") { _, _ -> sampleBmp.recycle() }.setOnCancelListener { sampleBmp.recycle() }.show()
+            .setNeutralButton("Cancel") { _, _ -> sampleBmp.recycle() }
+            .setPositiveButton("Apply Crop") { _, _ ->
+                overlayCropRect = cropView.getNormalizedCropRect(); hasSavedCropState = true
+                savedCropZoom = cropView.getCurrentZoom(); savedCropBoxNorm = cropView.getNormalizedViewCropBox()
+                selectedRatioLabel = dlgRatio; updateRatioButtonsUi(); applyOverlayCropToPreview(); sampleBmp.recycle()
+            }
+            .setOnCancelListener { sampleBmp.recycle() }.show()
     }
 
     private fun applyOverlayCropToPreview() {
@@ -449,7 +482,7 @@ private fun setupEnhancedUi() {
 
     private fun setupSpinners() {
         spinnerTextColor.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, textColorNames)
-        spinnerStrokeColor?.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, strokeColorNames.map { "Stroke: $it" })
+        spinnerStrokeColor?.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, strokeColorNames)
     }
     private fun loadPresetsSpinner() { ignoreNextPresetSelect = true; presetsList = presetManager.getCustomPresets(); spinnerPresets.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, if (presetsList.isEmpty()) listOf("Abhi koi saved preset nahi hai") else presetsList.map { it.name }) }
 @SuppressLint("ClickableViewAccessibility")
@@ -540,7 +573,7 @@ private fun setupEnhancedUi() {
     private fun setupListeners() {
         btnTabEdit.setOnClickListener { switchTab(true) }; btnTabProjects.setOnClickListener { switchTab(false) }
         setupAccordion(headerAdjust, contentAdjust, arrowAdjust); setupAccordion(headerOverlay, contentOverlay, arrowOverlay); setupAccordion(headerMusic, contentMusic, arrowMusic)
-        btnCleanStorage.setOnClickListener { showStorageCleanupDialog() }; btnYtMetaIcon.setOnClickListener { showYtTitleDescDialog() }
+        btnCleanStorage.setOnClickListener { cleanStorageDirectly() }; btnYtMetaIcon.setOnClickListener { showYtTitleDescDialog() }
         btnHoldCompareIcon.setOnTouchListener { _, ev -> when (ev.action) { MotionEvent.ACTION_DOWN -> { setCompareState(true); true }; MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { setCompareState(false); true }; else -> false } }
         etYoutubeUrl.addTextChangedListener(object : TextWatcher { override fun afterTextChanged(s: Editable?) { updateNextButtonState() }; override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}; override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {} })
         btnPasteUrl.setOnClickListener { val u = YouTubeHelper.extractUrl((getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.text?.toString() ?: ""); if (u.isNotBlank()) etYoutubeUrl.setText(u) else toast("Clipboard khaali hai") }
@@ -562,12 +595,6 @@ private fun setupEnhancedUi() {
         seekBrightness.setOnSeekBarChangeListener(onColorSeek { tvBrightnessVal.text = "Brightness: ${it - 100}" })
         seekContrast.setOnSeekBarChangeListener(onColorSeek { tvContrastVal.text = "Contrast: ${it - 100}" })
         seekSaturation.setOnSeekBarChangeListener(onColorSeek { tvSaturationVal.text = "Saturation: ${it - 100}" })
-        seekLightness.setOnSeekBarChangeListener(onColorSeek { tvLightnessVal.text = "Exposure / Lightness: ${it - 100}" })
-        seekShadows.setOnSeekBarChangeListener(onColorSeek { tvShadowsVal.text = "Shadows: ${it - 50}" })
-        seekHighlights.setOnSeekBarChangeListener(onColorSeek { tvHighlightsVal.text = "Highlights: ${it - 50}" })
-        seekWarmth.setOnSeekBarChangeListener(onColorSeek { tvWarmthVal.text = "Warmth: ${it - 50}" })
-        seekTint.setOnSeekBarChangeListener(onColorSeek { tvTintVal.text = "Tint: ${it - 50}" })
-        seekHue.setOnSeekBarChangeListener(onColorSeek { tvHueVal.text = "Hue: ${it - 180}°" })
 
         btnModeSize.setOnClickListener { isMoveMode = false; updateTransformModeUi() }
         btnModeMove.setOnClickListener { isMoveMode = true; updateTransformModeUi() }
@@ -605,7 +632,13 @@ private fun setupEnhancedUi() {
         seekOverlayAlpha.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(sb: SeekBar?, p: Int, u: Boolean) { tvOverlayAlphaVal.text = "Overlay Opacity: ${p + 10}%"; syncOverlayLayer(false) }; override fun onStartTrackingTouch(sb: SeekBar?) {}; override fun onStopTrackingTouch(sb: SeekBar?) {} })
         seekOverlayVideoVol.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(sb: SeekBar?, p: Int, u: Boolean) { tvOverlayVolVal.text = "Overlay Video Volume: $p%"; applyOverlayVolume() }; override fun onStartTrackingTouch(sb: SeekBar?) {}; override fun onStopTrackingTouch(sb: SeekBar?) {} })
 
-        btnPickOverlayMedia?.setOnClickListener { pickOverlayMediaLauncher.launch(arrayOf("image/*", "video/*")) }
+        btnPickOverlayMedia?.setOnClickListener {
+            try { pickOverlayGalleryLauncher.launch(Intent("android.provider.action.PICK_IMAGES")) }
+            catch (_: Exception) {
+                try { pickOverlayGalleryLauncher.launch(Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI).apply { type = "image/*"; putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*")) }) }
+                catch (_: Exception) { pickOverlayMediaLauncher.launch(arrayOf("image/*", "video/*")) }
+            }
+        }
         btnPickMusic.setOnClickListener { pickMusicLauncher.launch(arrayOf("audio/*")) }
         btnClearMusic.setOnClickListener { musicUri = null; tvMusicName.text = "No music selected"; releaseMusicPreview() }
         seekVideoVol.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(sb: SeekBar?, p: Int, u: Boolean) { tvVideoVolVal.text = "Original Video Volume (Boost up to 300%): $p%"; applyPreviewVolume() }; override fun onStartTrackingTouch(sb: SeekBar?) {}; override fun onStopTrackingTouch(sb: SeekBar?) {} })
@@ -622,6 +655,11 @@ private fun setupEnhancedUi() {
             val shareUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "video/mp4"; putExtra(Intent.EXTRA_STREAM, shareUri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }, "Share Video"))
         }
+    }
+
+    private fun handleOverlayMediaPicked(uri: Uri) {
+        hasSavedCropState = false; savedCropZoom = 1f; savedCropBoxNorm = null; selectedRatioLabel = "Free"; updateRatioButtonsUi()
+        if ((contentResolver.getType(uri) ?: "").startsWith("video/")) setOverlayVideo(uri) else setOverlayImage(uri)
     }
 
     private fun setOverlayImage(uri: Uri) {
@@ -723,24 +761,26 @@ private fun startGalleryService(uri: Uri) { isBusyYouTube = true; updateNextButt
     }
     private fun copyTextToClipboard(l: String, t: String) { (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(l, t)) }
 
-    private fun showStorageCleanupDialog() {
-        val total = StorageHelper.getTotalAppMediaBytes(this)
-        AlertDialog.Builder(this).setTitle("Storage Khali Karein").setMessage("Total App Storage: ${StorageHelper.formatBytes(total)}")
-            .setPositiveButton("Sab Khali Karein (${StorageHelper.formatBytes(total)})") { _, _ ->
-                ProjectStore.getProjects(this).toList().forEach { ProjectStore.deleteProject(this, it.filePath) }
-                val freed = StorageHelper.clearEverything(this)
-                currentProjectPath = ""; selectedVideoUri = null; currentYtTitle = ""; currentYtDesc = ""; loadedYoutubeUrl = ""; etYoutubeUrl.setText("")
-                overlayImgUri = null; overlayVidUri = null; overlayCroppedBmp?.recycle(); overlayCroppedBmp = null; overlayImageView.visibility = View.GONE; overlayPlayerView.visibility = View.GONE; tvOverlayMediaName.text = "No overlay media selected"
-                musicUri = null; tvMusicName.text = "No music selected"; releaseMusicPreview(); previewSection.visibility = View.GONE; btnSaveToGallery.visibility = View.GONE; btnShareVideo.visibility = View.GONE
-                updateStorageUi(); updateNextButtonState(); refreshProjectsTab(); toast("${StorageHelper.formatBytes(freed)} + All Projects cleared!")
-            }.setNeutralButton("Sirf Cache") { _, _ -> val freed = StorageHelper.clearCache(this) + StorageHelper.clearDownloads(this); updateStorageUi(); toast("${StorageHelper.formatBytes(freed)} khali!") }.setNegativeButton("Cancel", null).show()
+    private fun cleanStorageDirectly() {
+        exoPlayer?.stop(); overlayExoPlayer?.stop(); releaseMusicPreview()
+        ProjectStore.getProjects(this).toList().forEach { ProjectStore.deleteProject(this, it.filePath) }
+        val freed = StorageHelper.clearEverything(this)
+        currentProjectPath = ""; selectedVideoUri = null; currentYtTitle = ""; currentYtDesc = ""; loadedYoutubeUrl = ""; etYoutubeUrl.setText("")
+        overlayImgUri = null; overlayVidUri = null; overlayCroppedBmp?.recycle(); overlayCroppedBmp = null
+        overlayCropRect = RectF(0f, 0f, 1f, 1f); hasSavedCropState = false; savedCropZoom = 1f; savedCropBoxNorm = null
+        selectedRatioLabel = "Free"; updateRatioButtonsUi()
+        overlayImageView.visibility = View.GONE; overlayPlayerView.visibility = View.GONE; tvOverlayMediaName.text = "No overlay media selected"
+        musicUri = null; tvMusicName.text = "No music selected"
+        previewSection.visibility = View.GONE; btnSaveToGallery.visibility = View.GONE; btnShareVideo.visibility = View.GONE
+        updateStorageUi(); updateNextButtonState(); refreshProjectsTab()
+        toast("${StorageHelper.formatBytes(freed)} + All Projects cleared!")
     }
 
     private fun updateStorageUi() { tvStorageInfo.text = "Create By Chandu • ${StorageHelper.formatBytes(StorageHelper.getTotalAppMediaBytes(this))}" }
     private fun resetAllAdjustments() { seekBrightness.progress = 100; seekContrast.progress = 100; seekSaturation.progress = 100; seekLightness.progress = 100; seekShadows.progress = 50; seekHighlights.progress = 50; seekWarmth.progress = 50; seekTint.progress = 50; seekHue.progress = 180; seekVideoVol.progress = 100; seekMusicVol.progress = 80; applyPreviewVolume(); if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) applyLiveColorPreview() else schedulePreviewRefresh(true) }
     private fun applyPreset(p: AdjustPreset) {
-        isCompareBefore = false; updateCompareUi(); seekBrightness.progress = p.brightness; seekContrast.progress = p.contrast; seekSaturation.progress = p.saturation; seekLightness.progress = p.lightness
-        seekShadows.progress = p.shadows; seekHighlights.progress = p.highlights; seekWarmth.progress = p.warmth; seekTint.progress = p.tint; seekHue.progress = p.hue; seekVideoVol.progress = p.videoVolume; seekMusicVol.progress = p.musicVolume
+        isCompareBefore = false; updateCompareUi(); seekBrightness.progress = p.brightness; seekContrast.progress = p.contrast; seekSaturation.progress = p.saturation; seekLightness.progress = 100
+        seekShadows.progress = 50; seekHighlights.progress = 50; seekWarmth.progress = 50; seekTint.progress = 50; seekHue.progress = 180; seekVideoVol.progress = p.videoVolume; seekMusicVol.progress = p.musicVolume
         tvVideoVolVal.text = "Original Video Volume (Boost up to 300%): ${p.videoVolume}%"; tvMusicVolVal.text = "Music Volume: ${p.musicVolume}%"; applyPreviewVolume()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) applyLiveColorPreview() else schedulePreviewRefresh(true)
     }
@@ -748,7 +788,7 @@ private fun startGalleryService(uri: Uri) { isBusyYouTube = true; updateNextButt
         val input = EditText(this).apply { hint = "Preset ka naam likhein"; setPadding(40, 30, 40, 30) }
         AlertDialog.Builder(this).setTitle("Preset Ka Naam Likhein").setMessage("Color Adjust + Sound Volume sab save hoga:").setView(input).setPositiveButton("Save") { _, _ ->
             val n = input.text.toString().trim(); if (n.isEmpty()) { toast("Naam likhna zaroori hai"); return@setPositiveButton }
-            presetManager.saveCustomPreset(AdjustPreset(n, seekBrightness.progress, seekContrast.progress, seekSaturation.progress, seekLightness.progress, seekShadows.progress, seekHighlights.progress, seekWarmth.progress, seekTint.progress, seekHue.progress, seekVideoVol.progress, seekMusicVol.progress))
+            presetManager.saveCustomPreset(AdjustPreset(n, seekBrightness.progress, seekContrast.progress, seekSaturation.progress, 100, 50, 50, 50, 50, 180, seekVideoVol.progress, seekMusicVol.progress))
             loadPresetsSpinner(); presetsList.indexOfFirst { it.name.equals(n, true) }.takeIf { it >= 0 }?.let { spinnerPresets.setSelection(it) }; toast("Preset '$n' saved!")
         }.setNegativeButton("Cancel", null).show()
     }
@@ -956,35 +996,63 @@ class AlightRulerView @JvmOverloads constructor(context: Context, attrs: Attribu
 class OverlayCropView(context: Context) : View(context) {
     private var bmp: Bitmap? = null; private var imgRect = RectF(); private var cropBox = RectF(); private var targetAspect = 0f
     private var zoom = 1f; private var panX = 0f; private var panY = 0f; private var lastX = 0f; private var lastY = 0f; private var activeHandle = -1
-    var onZoomChanged: ((Float) -> Unit)? = null
     private val dimPaint = Paint().apply { color = Color.argb(165, 0, 0, 0) }
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#22D3EE"); style = Paint.Style.STROKE; strokeWidth = 5f }
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(90, 255, 255, 255); strokeWidth = 2f }
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-    private val scaleDet = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() { override fun onScale(d: ScaleGestureDetector): Boolean { setZoomScale((zoom * d.scaleFactor).coerceIn(1f, 4f)); onZoomChanged?.invoke(zoom); return true } })
+    private val scaleDet = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScale(d: ScaleGestureDetector): Boolean { zoom = (zoom * d.scaleFactor).coerceIn(minZoomForBox(), 6f); clampPan(); invalidate(); return true }
+    })
 
-    fun setImageAndRect(b: Bitmap, normRect: RectF, aspect: Float) {
-        bmp = b; targetAspect = aspect; zoom = 1f; panX = 0f; panY = 0f
+    private fun minZoomForBox(): Float = if (imgRect.width() <= 1f || imgRect.height() <= 1f) 1f else max(cropBox.width() / imgRect.width(), cropBox.height() / imgRect.height()).coerceAtLeast(1f)
+    fun getCurrentZoom() = zoom
+    fun getNormalizedViewCropBox() = RectF(cropBox.left / max(1f, width.toFloat()), cropBox.top / max(1f, height.toFloat()), cropBox.right / max(1f, width.toFloat()), cropBox.bottom / max(1f, height.toFloat()))
+
+    fun setImageAndState(b: Bitmap, normRect: RectF, aspect: Float, hasSaved: Boolean, savedZoom: Float, savedViewBoxNorm: RectF?) {
+        bmp = b; targetAspect = aspect
         post {
             val vw = max(1f, width.toFloat()); val vh = max(1f, height.toFloat()); val s = min((vw - 56f) / max(1, b.width), (vh - 56f) / max(1, b.height))
             val dw = b.width * s; val dh = b.height * s; val l = (vw - dw) * 0.5f; val t = (vh - dh) * 0.5f
-            imgRect.set(l, t, l + dw, t + dh); cropBox.set(l + normRect.left * dw, t + normRect.top * dh, l + normRect.right * dw, t + normRect.bottom * dh)
-            if (targetAspect > 0f) fitCropBoxToAspect(); invalidate()
+            imgRect.set(l, t, l + dw, t + dh)
+            if (targetAspect > 0f) {
+                fitCropBoxToAspect()
+                if (hasSaved) {
+                    val nw = normRect.width().coerceIn(0.05f, 1f); val nh = normRect.height().coerceIn(0.05f, 1f)
+                    zoom = max(cropBox.width() / (dw * nw), cropBox.height() / (dh * nh)).coerceIn(minZoomForBox(), 6f)
+                    val zw = dw * zoom; val zh = dh * zoom
+                    panX = (cropBox.left - normRect.left * zw) - (imgRect.centerX() - zw * 0.5f)
+                    panY = (cropBox.top - normRect.top * zh) - (imgRect.centerY() - zh * 0.5f)
+                } else { zoom = minZoomForBox(); panX = 0f; panY = 0f }
+            } else {
+                if (hasSaved && savedViewBoxNorm != null) {
+                    cropBox.set(savedViewBoxNorm.left * vw, savedViewBoxNorm.top * vh, savedViewBoxNorm.right * vw, savedViewBoxNorm.bottom * vh)
+                    zoom = savedZoom.coerceIn(minZoomForBox(), 6f)
+                    val zw = dw * zoom; val zh = dh * zoom
+                    panX = (cropBox.left - normRect.left * zw) - (imgRect.centerX() - zw * 0.5f)
+                    panY = (cropBox.top - normRect.top * zh) - (imgRect.centerY() - zh * 0.5f)
+                } else { cropBox.set(l + normRect.left * dw, t + normRect.top * dh, l + normRect.right * dw, t + normRect.bottom * dh); zoom = 1f; panX = 0f; panY = 0f }
+            }
+            clampPan(); invalidate()
         }
     }
-    fun setAspectRatio(a: Float) { targetAspect = a; fitCropBoxToAspect(); invalidate() }
-    fun setZoomScale(z: Float) { zoom = z.coerceIn(1f, 4f); clampPan(); invalidate() }
+
+    fun setAspectRatio(a: Float) {
+        targetAspect = a
+        if (targetAspect > 0f) { fitCropBoxToAspect(); zoom = minZoomForBox(); panX = 0f; panY = 0f }
+        else { cropBox.set(imgRect); zoom = 1f; panX = 0f; panY = 0f }
+        clampPan(); invalidate()
+    }
     private fun fitCropBoxToAspect() {
         val vw = max(1f, width.toFloat()); val vh = max(1f, height.toFloat()); val mw = vw - 56f; val mh = vh - 56f
         if (targetAspect <= 0f) { cropBox.set(imgRect); return }
         val bw: Float; val bh: Float; if (mw / mh > targetAspect) { bh = mh; bw = bh * targetAspect } else { bw = mw; bh = bw / targetAspect }
-        cropBox.set(vw * 0.5f - bw * 0.5f, vh * 0.5f - bh * 0.5f, vw * 0.5f + bw * 0.5f, vh * 0.5f + bh * 0.5f); clampPan()
+        cropBox.set(vw * 0.5f - bw * 0.5f, vh * 0.5f - bh * 0.5f, vw * 0.5f + bw * 0.5f, vh * 0.5f + bh * 0.5f)
     }
     private fun zoomedImgRect() = RectF(imgRect.centerX() - imgRect.width() * 0.5f * zoom + panX, imgRect.centerY() - imgRect.height() * 0.5f * zoom + panY, imgRect.centerX() + imgRect.width() * 0.5f * zoom + panX, imgRect.centerY() + imgRect.height() * 0.5f * zoom + panY)
     private fun clampPan() {
         val zr = zoomedImgRect()
-        if (zr.width() >= cropBox.width()) { if (zr.left > cropBox.left) panX -= (zr.left - cropBox.left); if (zr.right < cropBox.right) panX += (cropBox.right - zr.right) }
-        if (zr.height() >= cropBox.height()) { if (zr.top > cropBox.top) panY -= (zr.top - cropBox.top); if (zr.bottom < cropBox.bottom) panY += (cropBox.bottom - zr.bottom) }
+        if (zr.width() >= cropBox.width()) { if (zr.left > cropBox.left) panX -= (zr.left - cropBox.left); if (zr.right < cropBox.right) panX += (cropBox.right - zr.right) } else { panX += cropBox.centerX() - zr.centerX() }
+        if (zr.height() >= cropBox.height()) { if (zr.top > cropBox.top) panY -= (zr.top - cropBox.top); if (zr.bottom < cropBox.bottom) panY += (cropBox.bottom - zr.bottom) } else { panY += cropBox.centerY() - zr.centerY() }
     }
     fun getNormalizedCropRect(): RectF {
         val zr = zoomedImgRect(); val w = max(1f, zr.width()); val h = max(1f, zr.height())
@@ -992,7 +1060,11 @@ class OverlayCropView(context: Context) : View(context) {
         return RectF(l, t, ((cropBox.right - zr.left) / w).coerceIn(l + 0.05f, 1f), ((cropBox.bottom - zr.top) / h).coerceIn(t + 0.05f, 1f))
     }
     override fun onTouchEvent(ev: MotionEvent): Boolean {
-        scaleDet.onTouchEvent(ev); if (scaleDet.isInProgress) return true
+        scaleDet.onTouchEvent(ev)
+        if (ev.pointerCount > 1 || scaleDet.isInProgress) {
+            if (ev.actionMasked == MotionEvent.ACTION_POINTER_UP) { val idx = if (ev.actionIndex == 0) 1 else 0; if (idx < ev.pointerCount) { lastX = ev.getX(idx); lastY = ev.getY(idx) } }
+            return true
+        }
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true); lastX = ev.x; lastY = ev.y; activeHandle = 0
