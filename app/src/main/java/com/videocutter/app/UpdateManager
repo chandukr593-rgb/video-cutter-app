@@ -47,11 +47,11 @@ object UpdateManager {
                 val remoteName = json.optString("versionName", "$remoteCode")
                 val apkUrl = json.getString("apkUrl")
                 val rawChangelog = json.optString("changelog", "New Update v$remoteName ready!")
-                val changelog = if (rawChangelog.isBlank() || rawChangelog.contains("GitHub", ignoreCase = true)) {
-                    "New Update v$remoteName ready!"
-                } else {
-                    rawChangelog
-                }
+                val cleaned = rawChangelog.lines()
+                    .filterNot { it.contains("GitHub", ignoreCase = true) }
+                    .joinToString("\n")
+                    .trim()
+                val changelog = cleaned.ifBlank { "New Update v$remoteName ready!" }
 
                 if (remoteCode > BuildConfig.VERSION_CODE) {
                     mainHandler.post {
