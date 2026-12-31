@@ -36,14 +36,20 @@ jobs:
           if [ ! -f chandu_debug.jks ]; then
             keytool -genkeypair -v -keystore chandu_debug.jks -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Chandu,O=VideoCutter,C=IN"
           fi
-          ls -lh chandu_debug.jks
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Compute Version Code
+      - name: Compute Version
         id: ver
-        run: echo "code=$((100 + ${{ github.run_number }}))" >> $GITHUB_OUTPUT
+        run: |
+          RUN=${{ github.run_number }}
+          CODE=$((100 + RUN))
+          VIDX=$((RUN - 43))
+          if [ "$VIDX" -lt 1 ]; then VIDX=1; fi
+          VNAME="$((1 + VIDX / 10)).$((VIDX % 10))"
+          echo "code=$CODE" >> $GITHUB_OUTPUT
+          echo "name=$VNAME" >> $GITHUB_OUTPUT
 
       - name: Build APK
         run: gradle assembleDebug --no-daemon
@@ -54,7 +60,7 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.${{ steps.ver.outputs.code }}
+          tag_name: v${{ steps.ver.outputs.name }}.${{ steps.ver.outputs.code }}
           files: app-release.apk
 
       - name: Update version.json
@@ -62,16 +68,17 @@ jobs:
           git fetch origin main
           git reset --hard origin/main
           NEW_CODE=${{ steps.ver.outputs.code }}
+          NEW_NAME=${{ steps.ver.outputs.name }}
           cat <<EOF > version.json
           {
             "versionCode": $NEW_CODE,
-            "versionName": "1.$NEW_CODE",
-            "apkUrl": "https://github.com/${{ github.repository }}/releases/download/v1.$NEW_CODE/app-release.apk",
-            "changelog": "New Auto-Update v1.$NEW_CODE ready!"
+            "versionName": "$NEW_NAME",
+            "apkUrl": "https://github.com/${{ github.repository }}/releases/download/v$NEW_NAME.$NEW_CODE/app-release.apk",
+            "changelog": "New Update v$NEW_NAME ready!"
           }
           EOF
           git config user.name "github-actions"
           git config user.email "github-actions@github.com"
           git add version.json
-          git commit -m "Auto update version.json to $NEW_CODE" || true
+          git commit -m "Auto update version.json to $NEW_NAME ($NEW_CODE)" || true
           git push
